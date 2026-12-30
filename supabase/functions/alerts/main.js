@@ -53,7 +53,8 @@ async function checkUser(devices, now, dry = false) {
   const todo = due(week, new Set(had.keys()), d.tz, now), print = fingerprint(week);
   // A call he was already told about is checked again only when someone's injury status changes.
   const told = quiet(now, d.tz) ? [] : week.me.players.filter(p => { const t = p.held && had.get(`due|${p.id}|${p.held.gameId}`), by = p.held && deadlineOf(p); return t && by && Date.parse(by) > +now && t.print !== print; });
-  if (!todo.decisions.length && !todo.outs.length && !told.length) return { sent: 0 };
+  const saw = dry && { today: week.dates[week.today], partial: raw.partial, tips: Object.keys(raw.tips).length, tip: Object.entries(raw.tips)[0], open: week.me.players.filter(p => p.held).map(p => [p.name, p.held.deadline]), quiet: quiet(now, d.tz) };
+  if (!todo.decisions.length && !todo.outs.length && !told.length) return { sent: 0, ...(dry && { saw }) };
 
   if (dry) told.length = 0;
   const advice = advise(week, { n: N, seed: week.week }), of = id => advice.decisions.find(x => x.id === id), list = [];
@@ -66,7 +67,7 @@ async function checkUser(devices, now, dry = false) {
     await db(`sent_alerts?user_id=eq.${uid}&key=eq.${encodeURIComponent(prefix + key(p.id))}`, { method: 'PATCH', body: { data: { call: a.call === 'close' ? was : a.call, print } } });
   }
 
-  if (dry) return { would: list.map(a => ({ ...a.message, keys: a.keys.map(k => k[0]) })) };
+  if (dry) return { saw, would: list.map(a => ({ ...a.message, keys: a.keys.map(k => k[0]) })) };
   let sent = 0;
   for (const a of list) {
     // Claimed first, so two overlapping runs can't both send it. If nothing could be delivered it's released and tried again.
