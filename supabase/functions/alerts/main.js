@@ -34,14 +34,15 @@ async function deliver(devices, message, ttl) {
   return out;
 }
 
-async function checkUser(devices, now) {
+// dry: say what would be sent, without sending or saving anything.
+async function checkUser(devices, now, dry = false) {
   const [d] = devices, uid = d.user_id, raw = await loadRaw({ leagueId: d.league_id, userId: d.sleeper_user_id }, { averages: false });
   const place = `user_id=eq.${uid}&league_id=eq.${d.league_id}&season=eq.${raw.season}&week=eq.${raw.week}`, rows = await db(`entries?${place}&select=key,value,changed_at`);
   const entered = merge({}, rows).entered;
 
   // Remember who is starting while games are about to begin, even if the app is closed.
   const soon = raw.schedule.filter(g => { const left = Date.parse(raw.tips[`${g.date}|${g.home.team}`]) - now; return left > 0 && left < 3 * HOUR; });
-  if (soon.length) {
+  if (soon.length && !dry) {
     const seen = merge(edit.lineup(entered, soon, raw.matchups.flatMap(m => m.starters || []), raw.at), rows).push.filter(r => r.key.startsWith('lineups/'));
     if (seen.length) await db('entries?on_conflict=user_id,league_id,season,week,key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: seen.map(r => ({ user_id: uid, league_id: d.league_id, season: raw.season, week: raw.week, ...r })) });
   }
@@ -54,6 +55,7 @@ async function checkUser(devices, now) {
   const told = quiet(now, d.tz) ? [] : week.me.players.filter(p => { const t = p.held && had.get(`due|${p.id}|${p.held.gameId}`), by = p.held && deadlineOf(p); return t && by && Date.parse(by) > +now && t.print !== print; });
   if (!todo.decisions.length && !todo.outs.length && !told.length) return { sent: 0 };
 
+  if (dry) told.length = 0;
   const advice = advise(week, { n: N, seed: week.week }), of = id => advice.decisions.find(x => x.id === id), list = [];
   const key = id => `due|${id}|${week.me.players.find(p => p.id === id).held.gameId}`, until = id => Date.parse(deadlineOf(week.me.players.find(p => p.id === id)));
   if (todo.decisions.length) list.push({ keys: todo.decisions.map(id => [key(id), { call: of(id).call, print }]), message: deadlineMessage(todo.decisions.map(of), week, d.tz, now), until: Math.max(...todo.decisions.map(until)) });
@@ -64,6 +66,7 @@ async function checkUser(devices, now) {
     await db(`sent_alerts?user_id=eq.${uid}&key=eq.${encodeURIComponent(prefix + key(p.id))}`, { method: 'PATCH', body: { data: { call: a.call === 'close' ? was : a.call, print } } });
   }
 
+  if (dry) return { would: list.map(a => ({ ...a.message, keys: a.keys.map(k => k[0]) })) };
   let sent = 0;
   for (const a of list) {
     // Claimed first, so two overlapping runs can't both send it. If nothing could be delivered it's released and tried again.
@@ -83,8 +86,9 @@ export async function handle(req) {
     const cron = req.headers.get('x-cron-key');
     if (cron) {
       if (cron !== await secret('cron_key')) return reply({ error: 'not allowed' }, 401);
-      const devices = await db('push_devices?select=*&order=seen_at.desc'), users = Map.groupBy(devices, d => d.user_id), out = [];
-      for (const list of users.values()) out.push(await checkUser(list, new Date()).catch(e => { console.error(e); return { error: e.message }; }));
+      const { dry, at, device } = await req.json().catch(() => ({})), now = dry && at ? new Date(at) : new Date();
+      const devices = dry && device ? [device] : await db('push_devices?select=*&order=seen_at.desc'), users = Map.groupBy(devices, d => d.user_id), out = [];
+      for (const list of users.values()) out.push(await checkUser(list, now, !!dry).catch(e => { console.error(e); return { error: e.message }; }));
       return reply({ users: out });
     }
     // Signed in: the public key for turning alerts on, or a test alert to his own devices.
