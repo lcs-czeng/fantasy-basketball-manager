@@ -1,5 +1,5 @@
 // The server job. Every few minutes it reads the week, saves the lineup before games start, and sends any alert that's due.
-import { loadRaw } from '../../../js/data/load.js';
+import { loadRaw, identify } from '../../../js/data/load.js';
 import { buildWeek } from '../../../js/data/week.js';
 import { advise } from '../../../js/engine/advice.js';
 import { edit } from '../../../js/store.js';
@@ -11,6 +11,8 @@ const env = k => Deno.env.get(k), HOST = env('SUPABASE_URL'), KEY = (() => { try
 const APP = 'https://lcs-czeng.github.io', PAGE = `${APP}/fantasy-basketball-manager/`, N = 600, HOUR = 3600e3;
 const CORS = { 'access-control-allow-origin': APP, 'access-control-allow-headers': 'authorization, apikey, content-type', 'access-control-allow-methods': 'POST' };
 const reply = (body, status = 200) => Response.json(body, { status, headers: CORS });
+
+identify(`fantasy-basketball-manager/1.0 (+${PAGE})`);
 
 async function db(path, { method = 'GET', body, prefer } = {}) {
   const r = await fetch(`${HOST}/rest/v1/${path}`, { method, body: body && JSON.stringify(body), headers: { apikey: KEY, ...(KEY.startsWith('eyJ') && { authorization: `Bearer ${KEY}` }), 'content-type': 'application/json', ...(prefer && { prefer }) } });

@@ -3,8 +3,10 @@ import { tipsFrom, notesFrom } from './week.js';
 import { weekExpected } from '../engine/history.js';
 
 const V1 = 'https://api.sleeper.app/v1', API = 'https://api.sleeper.com', ESPN = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
+let headers; // only the server job names itself; ESPN refuses its default name
+export const identify = name => { headers = { 'user-agent': name }; };
 async function get(url, ms = 25000) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms), cache: 'no-store' });
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms), cache: 'no-store', ...(headers && { headers }) });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
   return r.json();
 }
