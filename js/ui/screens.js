@@ -126,3 +126,16 @@ export function Setup({ find, done }) {
     ${state.error && html`<p role="alert">${state.error}</p>`}
     ${state.leagues && html`<h2>Choose your league</h2>${state.leagues.map(l => html`<button class="b" onClick=${() => done({ userId: state.userId, leagueId: l.id, name: l.name })}>${l.name}${l.lockIn ? '' : ' (not Lock-In, advice will be wrong)'}</button>`)}`}</main>`;
 }
+
+export function SignIn({ signIn, done, close }) {
+  const ref = useRef(), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(null);
+  useEffect(() => { const d = ref.current; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  const go = async e => { e.preventDefault(); setBusy(true); setError(null); const problem = await signIn(email.trim(), password); setBusy(false); problem ? setError(problem) : done(); };
+  return html`<dialog ref=${ref} onClose=${close} onClick=${e => e.target === ref.current && close()} aria-label="Sign in to sync"><div class="sheet">
+    <header><h2>Sign in to sync</h2><button class="close" onClick=${close}>Close</button></header>
+    <p class="small quiet">Use the email and password you made for this app. You only do this once on each device.</p>
+    <form class="fields" onSubmit=${go}><label for="e">Email</label><input id="e" type="email" required value=${email} onInput=${e => setEmail(e.target.value)} autocomplete="username"/>
+    <label for="p">Password</label><input id="p" type="password" required value=${password} onInput=${e => setPassword(e.target.value)} autocomplete="current-password"/>
+    ${error && html`<p role="alert">${error}</p>`}
+    <button class="b go" disabled=${busy}>${busy ? 'Signing in' : 'Sign in'}</button></form></div></dialog>`;
+}

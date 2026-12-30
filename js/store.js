@@ -1,4 +1,4 @@
-// Everything the app remembers. Kept on this device for now; online storage goes behind these functions.
+// Everything the app remembers on this device. sync.js and cloud.js share the entries with the other one.
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem('fbm:' + k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem('fbm:' + k, JSON.stringify(v)); return true; } catch { return false; } };
 const weekKey = (s, week) => `entered:${s.leagueId}:${s.season}:${week}`;
@@ -6,6 +6,8 @@ const weekKey = (s, week) => `entered:${s.leagueId}:${s.season}:${week}`;
 export const store = {
   settings: () => read('settings', null),
   saveSettings: s => write('settings', s),
+  askedToSync: () => read('asked', false),
+  saveAskedToSync: () => write('asked', true),
   forget: () => localStorage.removeItem('fbm:settings'),
   entered: (s, week) => read(weekKey(s, week), {}),
   saveEntered: (s, week, v) => write(weekKey(s, week), v),

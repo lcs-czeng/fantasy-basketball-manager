@@ -1,8 +1,10 @@
 import { html, render, useEffect, useMemo, useRef, useState } from '../vendor/preact-htm.js';
 import { store, edit } from './store.js';
+import { changes, apply, merge } from './sync.js';
+import * as cloud from './cloud.js';
 import { findLeagues, loadRaw } from './data/load.js';
 import { buildWeek } from './data/week.js';
-import { Scoreboard, Matchup, Decisions, Starters, Board, News, Sheet, Setup, isDue } from './ui/screens.js';
+import { Scoreboard, Matchup, Decisions, Starters, Board, News, Sheet, Setup, SignIn, isDue } from './ui/screens.js';
 import { age, one, dayName } from './ui/words.js';
 
 const TABS = ['Matchup', 'Today', 'Week', 'News'];
@@ -13,20 +15,35 @@ function Main({ settings, leave }) {
   const [measured, setMeasured] = useState(false); // manager history has been checked, so the odds are worth showing
   const [entered, setEntered] = useState({}), [advice, setAdvice] = useState(null), [error, setError] = useState(null), [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('Matchup'), [who, setWho] = useState(null), [toast, setToast] = useState(null), [tick, setTick] = useState(0);
+  const [synced, setSynced] = useState(cloud.signedIn() ? 'on' : 'off'), [signing, setSigning] = useState(false), [asked, setAsked] = useState(store.askedToSync);
   const job = useRef(0), loading = useRef(false), key = raw && { ...settings, season: raw.season };
+  const latest = useRef({}), place = useRef(raw && { key, week: raw.week }); // newest entries, and the week they belong to
+  const put = e => { latest.current = e; setEntered(e); return store.saveEntered(place.current.key, place.current.week, e); };
+
+  const sync = async () => {
+    const at = place.current; if (!at || !cloud.signedIn()) return setSynced('off');
+    try {
+      const rows = await cloud.pull(at.key, at.week); if (at.week !== place.current.week) return;
+      const { entered: e, push } = merge(latest.current, rows);
+      if (JSON.stringify(e) !== JSON.stringify(latest.current)) put(e);
+      if (push.length) await cloud.push(at.key, at.week, push);
+      setSynced('on');
+    } catch (e) { console.error(e); setSynced(cloud.signedIn() ? 'failed' : 'off'); }
+  };
 
   const refresh = async () => {
     if (loading.current) return; loading.current = true; setBusy(true);
     try {
       const r = await loadRaw(settings), k = { ...settings, season: r.season }, mine = r.matchups.find(m => m.roster_id === r.rosterId);
-      const e = edit.lineup(store.entered(k, r.week), r.schedule, mine.starters || [], r.at); store.saveEntered(k, r.week, e);
-      store.saveRaw(settings, r); setEntered(e); setExpected(store.expected(k)); setRaw(r); setError(null);
+      const e = edit.lineup(store.entered(k, r.week), r.schedule, mine.starters || [], r.at); place.current = { key: k, week: r.week }; put(e);
+      store.saveRaw(settings, r); setExpected(store.expected(k)); setRaw(r); setError(null);
       worker.postMessage({ kind: 'history', settings, raw: { season: r.season, league: r.league }, known: store.expected(k) });
     } catch (e) { console.error(e); setError(/not found/.test(e.message) ? e.message : "Can't reach Sleeper right now."); }
+    await sync();
     loading.current = false; setBusy(false);
   };
   useEffect(() => {
-    if (raw) setEntered(store.entered(key, raw.week));
+    if (raw) { latest.current = store.entered(key, raw.week); setEntered(latest.current); }
     refresh();
     const seen = () => document.visibilityState === 'visible' && refresh(), t = setInterval(() => { setTick(n => n + 1); seen(); }, 120e3);
     document.addEventListener('visibilitychange', seen);
@@ -34,7 +51,7 @@ function Main({ settings, leave }) {
   }, []);
   useEffect(() => {
     worker.onmessage = ({ data }) => {
-      if (data.kind === 'advice' && data.id === job.current) setAdvice(data.advice);
+      if (data.kind === 'advice' && data.id === job.current) { setAdvice(data.advice); if (!error && !raw.partial) cloud.saveOdds(key, raw.week, data.advice); }
       if (data.kind === 'expected') setMeasured(true);
       if (data.kind === 'expected') setExpected(x => { const y = { ...x, ...data.found }; if (key) store.saveExpected(key, y); return y; });
     };
@@ -44,7 +61,11 @@ function Main({ settings, leave }) {
   useEffect(() => { const same = JSON.stringify(week); if (week?.opp && same !== sent.current && (measured || Object.keys(expected).length)) { sent.current = same; worker.postMessage({ kind: 'advise', id: ++job.current, week }); } }, [week, measured]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
 
-  const change = (next, text) => { const before = entered; const save = e => { setEntered(e); if (!store.saveEntered(key, raw.week, e)) setError("This device's storage is full, so that wasn't saved."); }; save(next); setToast({ text, undo: () => { save(before); setToast(null); } }); };
+  // Undo reverses only this tap, so anything that arrived from the other device meanwhile stays.
+  const change = (next, text) => {
+    const save = diff => { if (!put(apply(latest.current, diff, new Date().toISOString()))) setError("This device's storage is full, so that wasn't saved."); sync(); };
+    const back = changes(next, entered); save(changes(entered, next)); setToast({ text, undo: () => { save(back); setToast(null); } });
+  };
   const act = {
     lock: (p, l) => change(edit.lock(entered, p.id, l), `${p.name} locked at ${one(l.score)}`), unlock: p => change(edit.unlock(entered, p.id), `${p.name} unlocked`),
     pass: p => change(edit.pass(entered, p.id, p.held.gameId), `Passed on ${p.name}`), unpass: (p, g) => change(edit.pass(entered, p.id, g, false), 'Pass removed'),
@@ -56,9 +77,12 @@ function Main({ settings, leave }) {
   const due = week.me.players.filter(isDue).length, props = { week, advice, open: setWho };
   const top = html`<header class="top"><h1>Week ${week.week}</h1>${refreshButton}</header>
     ${error && html`<div class="notice" role="alert">${error} Showing numbers from ${age(raw.at)}.</div>`}
-    ${raw.partial && !error && html`<div class="notice">ESPN isn't answering, so game times or injury news may be missing.</div>`}`;
+    ${raw.partial && !error && html`<div class="notice">ESPN isn't answering, so game times or injury news may be missing.</div>`}
+    ${synced === 'failed' && html`<div class="notice">Can't sync right now. What you tap is saved on this device and sent later.</div>`}
+    ${synced === 'off' && !asked && html`<div class="notice ask"><span>Sign in to keep locks the same on your phone and Mac.</span><span><button class="link" onClick=${() => setSigning(true)}>Sign in</button><button class="link quiet" onClick=${() => { store.saveAskedToSync(); setAsked(true); }}>Not now</button></span></div>`}`;
   const startTitle = week.dates[week.today] ? `Who to start for ${dayName(week.dates[week.today])} games` : 'Who to start';
-  const foot = html`<p class="small quiet" style="margin-top:20px">${week.league}. <button class="link" onClick=${leave}>Change league</button></p>`;
+  const foot = html`<p class="small quiet" style="margin-top:20px">${week.league}. <button class="link" onClick=${leave}>Change league</button></p>
+    <p class="small quiet">${synced === 'off' ? html`Locks stay on this device only. <button class="link" onClick=${() => setSigning(true)}>Sign in to sync</button>` : html`Syncing with your other devices. <button class="link" onClick=${() => { cloud.signOut(); setSynced('off'); }}>Sign out</button>`}</p>`;
   return html`<div class="shell">
     <main class="narrow">${top}
       ${tab === 'Matchup' && html`<${Scoreboard} ...${props}/>${due > 0 && html`<button class="strip" onClick=${() => setTab('Today')}><span><b>${due} lock ${due === 1 ? 'decision' : 'decisions'}</b> due soon</span><b>Review</b></button>`}<${Matchup} ...${props}/>`}
@@ -71,6 +95,7 @@ function Main({ settings, leave }) {
       <h2>Your week</h2><${Board} ...${props}/><h2>Injury news</h2><${News} ...${props}/>${foot}</div></main>
     <nav class="tabs">${TABS.map(t => html`<button aria-current=${t === tab ? 'page' : undefined} onClick=${() => { setTab(t); scrollTo(0, 0); }}>${t}</button>`)}</nav>
     ${who && html`<${Sheet} key=${who} ...${props} id=${who} act=${act} close=${() => setWho(null)}/>`}
+    ${signing && html`<${SignIn} signIn=${cloud.signIn} done=${() => { setSigning(false); sync(); }} close=${() => setSigning(false)}/>`}
     ${toast && html`<div class="toast" role="status">${toast.text}<button onClick=${toast.undo}>Undo</button></div>`}
   </div>`;
 }
