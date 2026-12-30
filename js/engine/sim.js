@@ -4,7 +4,7 @@
 // there. A score is locked when what it earns above that price beats what the same player can still
 // expect from his own remaining games. Spare players push the price up; with none it is zero and the
 // choice is just "this score or his next games". It uses only what is known at the time.
-import { eligible, bestLineup } from './rules.js';
+import { eligible } from './rules.js';
 import { sample, spread, BIAS } from './range.js';
 
 const TOP = 60; // slot prices are searched on 0..TOP
@@ -169,20 +169,3 @@ export function simulate({ force, ...setup }) {
   const t = table(setup);
   return { ...t.run(force), opp: t.opp };
 }
-
-// Sleeper doesn't publish locks. For players currently in his lineup, replay the week with the same
-// rule to guess which scores he has already kept.
-export function estimateLocks(side, { days, today }) {
-  const players = side.players.map(p => ({ ...p }));
-  const view = players.map(p => ({ out: outlook(p.games.map(g => ({ ...g, state: 'next', p: g.state === 'done' ? 1 : g.p, mean: g.base ?? g.mean })), days) }));
-  const taken = players.map(p => !!p.lock); let open = side.slots.length - taken.filter(Boolean).length;
-  for (let d = 0; d < today; d++) {
-    const list = players.flatMap((p, i) => taken[i] || p.open || p.slot < 0 ? [] : p.games.filter(g => g.day === d && g.state === 'done' && !g.dnp).map(g => ({ i, g }))).sort((a, b) => b.g.score - a.g.score);
-    for (const { i, g } of list) {
-      if (!open) break;
-      if (g.score >= needs(view[i], d + 1, price(view, taken, d + 1, open))) { players[i].lock = { score: g.score, slot: players[i].slot, day: d, estimated: true }; players[i].held = null; taken[i] = true; open--; }
-    }
-  }
-  return { ...side, players };
-}
-export { bestLineup };

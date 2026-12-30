@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { score, eligible, bestLineup } from '../js/engine/rules.js';
 import { chanceAbove, sample, spread } from '../js/engine/range.js';
-import { simulate, estimateLocks, prepare } from '../js/engine/sim.js';
+import { simulate } from '../js/engine/sim.js';
 import { advise } from '../js/engine/advice.js';
 import { shortfall } from '../js/engine/history.js';
 
@@ -100,12 +100,12 @@ test('extra games are worth more than fewer', () => {
   assert.ok(three.me > one.me + 25);
 });
 
-test('opponent: a huge early score is assumed locked, a poor one is not, and his word wins', () => {
-  const opp = team(i => [i === 0 ? done(0, 42) : i === 1 ? done(0, 6) : i === 2 ? done(0, 44) : next(3, 18), next(4, 18), next(5, 18)], i => i === 2 ? { open: true } : {});
-  const est = estimateLocks(opp, { days: 7, today: 2 });
-  assert.equal(est.players[0].lock.score, 42); assert.equal(est.players[0].lock.estimated, true);
-  assert.equal(est.players[1].lock, null); assert.equal(est.players[2].lock, null);
-  assert.equal(opp.players[0].lock, null, 'input is left alone');
+test('opponent: only locks that were entered count as locked, and an open score can still be kept', () => {
+  const me = locked(Array(9).fill(20)), side = x => team(i => i ? [next(5, 18)] : [done(0, 42), next(4, 18)], i => i ? {} : x), week = opp => ({ me, opp, days: 7, today: 2 });
+  const total = x => advise(week(side(x)), { n: 1500, seed: 1 });
+  assert.equal(total({}).oppLocks, undefined);
+  const nothing = total({}).opp, entered = total({ lock: { score: 42, slot: 0 } }).opp, canKeep = total({ held: { score: 42, day: 0 } }).opp;
+  assert.ok(entered > nothing + 18, `${entered} ${nothing}`); assert.ok(Math.abs(canKeep - entered) < 1);
 });
 
 test('advice: lock, pass, and today\'s starters', () => {

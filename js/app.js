@@ -34,8 +34,8 @@ function Main({ settings, leave }) {
   const refresh = async () => {
     if (loading.current) return; loading.current = true; setBusy(true);
     try {
-      const r = await loadRaw(settings), k = { ...settings, season: r.season }, mine = r.matchups.find(m => m.roster_id === r.rosterId);
-      const e = edit.lineup(store.entered(k, r.week), r.schedule, mine.starters || [], r.at); place.current = { key: k, week: r.week }; put(e);
+      const r = await loadRaw(settings), k = { ...settings, season: r.season }, mine = r.matchups.find(m => m.roster_id === r.rosterId), playing = r.matchups.filter(m => m === mine || (mine.matchup_id != null && m.matchup_id === mine.matchup_id)).flatMap(m => m.starters || []);
+      const e = edit.lineup(store.entered(k, r.week), r.schedule, playing, r.at); place.current = { key: k, week: r.week }; put(e);
       store.saveRaw(settings, r); setExpected(store.expected(k)); setRaw(r); setError(null);
       worker.postMessage({ kind: 'history', settings, raw: { season: r.season, league: r.league }, known: store.expected(k) });
     } catch (e) { console.error(e); setError(/not found/.test(e.message) ? e.message : "Can't reach Sleeper right now."); }
@@ -70,7 +70,7 @@ function Main({ settings, leave }) {
     lock: (p, l) => { change(edit.lock(entered, p.id, { ...l, at: new Date().toISOString() }), `${p.name} locked at ${one(l.score)}`); refresh(); }, // the slot may have changed in Sleeper
      unlock: p => change(edit.unlock(entered, p.id), `${p.name} unlocked`),
     pass: p => change(edit.pass(entered, p.id, p.held.gameId), `Passed on ${p.name}`), unpass: (p, g) => change(edit.pass(entered, p.id, g, false), 'Pass removed'),
-    notLocked: p => change(edit.notLocked(entered, p.id), `${p.name} marked open`), started: (p, g, was) => change(edit.started(entered, p.id, g, was), was ? `${p.name} was starting` : `${p.name} was benched`),
+    notLocked: p => change(edit.notLocked(entered, p.id, p.last.id), `${p.name} isn't locked`), started: (p, g, was) => change(edit.started(entered, p.id, g, was), was ? `${p.name} was starting` : `${p.name} was benched`),
   };
   const refreshButton = html`<button class="small quiet" onClick=${refresh} disabled=${busy}>${busy ? 'Updating' : raw ? `Updated ${age(raw.at)}` : 'Try again'}</button>`;
   if (!week) return html`<main class="setup"><h1>${error || 'Getting your week'}</h1>${error && html`<button class="b go" onClick=${refresh}>Try again</button><button class="b" onClick=${leave}>Change league</button>`}</main>`;
@@ -80,7 +80,7 @@ function Main({ settings, leave }) {
     ${error && html`<div class="notice" role="alert">${error} Showing numbers from ${age(raw.at)}.</div>`}
     ${raw.partial && !error && html`<div class="notice">ESPN isn't answering, so game times or injury news may be missing.</div>`}
     ${synced === 'failed' && html`<div class="notice">Can't sync right now. What you tap is saved on this device and sent later.</div>`}
-    ${synced === 'off' && !asked && html`<div class="notice ask"><span>Sign in to keep locks the same on your phone and Mac.</span><span><button class="link" onClick=${() => setSigning(true)}>Sign in</button><button class="link quiet" onClick=${() => { store.saveAskedToSync(); setAsked(true); }}>Not now</button></span></div>`}`;
+    ${synced === 'off' && !asked && html`<div class="notice prompt"><span>Sign in to keep locks the same on your phone and Mac.</span><span><button class="link" onClick=${() => setSigning(true)}>Sign in</button><button class="link quiet" onClick=${() => { store.saveAskedToSync(); setAsked(true); }}>Not now</button></span></div>`}`;
   const startTitle = week.dates[week.today] ? `Who to start for ${dayName(week.dates[week.today])} games` : 'Who to start';
   const foot = html`<p class="small quiet" style="margin-top:20px">${week.league}. <button class="link" onClick=${leave}>Change league</button></p>
     <p class="small quiet">${synced === 'off' ? html`Locks stay on this device only. <button class="link" onClick=${() => setSigning(true)}>Sign in to sync</button>` : html`Syncing with your other devices. <button class="link" onClick=${() => { cloud.signOut(); setSynced('off'); }}>Sign out</button>`}</p>`;

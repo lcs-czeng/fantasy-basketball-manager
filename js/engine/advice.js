@@ -1,5 +1,5 @@
 // Turns the week into: win odds, projected totals, lock or pass calls, and who to start today.
-import { table, estimateLocks } from './sim.js';
+import { table } from './sim.js';
 import { bestLineup, eligible, narrower } from './rules.js';
 import { options } from './slots.js';
 import { chanceAbove, spread, BIAS } from './range.js';
@@ -17,7 +17,7 @@ function pick(list) {
 }
 
 export function advise(week, { n = 4000, seed = 1 } = {}) {
-  const { days, today, me } = week, opp = estimateLocks(week.opp, week);
+  const { days, today, me, opp } = week; // the opponent's locks are only the ones entered
   const t = table({ me, opp, days, today, n, seed });
   // Where everyone sits now. A locked player holds his slot.
   const seats = me.slots.map((_, i) => (me.players.find(p => p.lock?.slot === i) || me.players.find(p => p.slot === i && !p.lock))?.id ?? null);
@@ -52,5 +52,5 @@ export function advise(week, { n = 4000, seed = 1 } = {}) {
   const slots = me.slots.map((name, i) => ({ i, name })).filter(s => !used.has(s.i));
   const pool = me.players.filter(p => !p.lock && !locking.has(p.id)).flatMap(p => p.games.filter(g => g.day === today && g.state === 'next' && (g.p ?? 1) > 0).map(g => ({ id: p.id, pos: p.pos, value: g.mean * (g.p ?? 1) })));
   const starts = [...bestLineup(pool, slots)].map(([slot, id]) => ({ slot, id })).sort((a, b) => a.slot - b.slot);
-  return { win: now.win, me: now.me, opp: t.opp, decisions, starts, oppLocks: Object.fromEntries(opp.players.filter(p => p.lock).map(p => [p.id, p.lock])) };
+  return { win: now.win, me: now.me, opp: t.opp, decisions, starts };
 }

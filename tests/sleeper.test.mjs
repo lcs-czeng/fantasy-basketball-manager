@@ -11,9 +11,9 @@ test('matches a real Sleeper lineup: locked score, otherwise the last game of th
 test('a finished last game counts as played, even a zero, and no games means nothing', () => {
   assert.equal(sleeperTotal({ players: [P('a', 0, [g(20), g(18, 'done', 31)]), P('b', 1, [g(18, 'done', 0)]), P('c', 2, [])] }).total, 31);
 });
-test('it is only sure about an opponent once every score of his is confirmed', () => {
-  const played = [g(20, 'done', 40), g(22)], side = x => ({ players: [P('a', 0, played, x), P('b', 1, [g(10)])] });
-  assert.deepEqual(sleeperTotal(side(), { a: { score: 40 } }), { total: 50, sure: false });
-  assert.deepEqual(sleeperTotal(side({ open: true }), {}), { total: 32, sure: true });
-  assert.deepEqual(sleeperTotal(side({ lock: { score: 40 } }), {}), { total: 50, sure: true });
+test('it is only sure once every score has been confirmed', () => {
+  const side = x => ({ players: [P('a', 0, [g(20, 'done', 40), g(22)], x), P('b', 1, [g(10)])] });
+  assert.deepEqual(sleeperTotal(side({ ask: true })), { total: 32, sure: false });
+  assert.deepEqual(sleeperTotal(side({ ask: false })), { total: 32, sure: true });
+  assert.deepEqual(sleeperTotal(side({ lock: { score: 40 } })), { total: 50, sure: true });
 });

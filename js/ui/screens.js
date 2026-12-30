@@ -7,42 +7,41 @@ export const isDue = p => !!p.held && (p.held.deadline ? Date.parse(p.held.deadl
 const nextGame = p => p.games.find(g => g.state !== 'done');
 
 // What a player's box shows: his locked score, the score waiting on a decision, a live score, or his next projection.
-function face(p, guess) {
+function face(p, theirs) {
   if (p.lock) return { cls: 'lock', value: one(p.lock.score), say: 'locked' };
-  if (guess) return { cls: 'guess', value: one(guess.score), say: 'probably locked' };
   const live = p.games.find(g => g.state === 'live');
   if (live) return { cls: 'seen', value: `${one(live.score)}`, say: 'playing now' };
-  if (p.held && isDue(p)) return { cls: 'due', value: one(p.held.score), say: 'decide soon' };
-  if (p.held) return { cls: 'seen', value: one(p.held.score), say: 'can still be locked' };
+  if (theirs && p.ask) return { cls: 'ask', value: one(p.last.score), say: 'locked or not?' };
+  if (!theirs && p.held && isDue(p)) return { cls: 'due', value: one(p.held.score), say: 'decide soon' };
+  if (!theirs && p.held) return { cls: 'seen', value: one(p.held.score), say: 'can still be locked' };
   const g = nextGame(p);
   return { cls: '', value: g ? Math.round(g.mean) : '0', say: g ? 'projected' : 'no games left' };
 }
 
-function Cell({ p, right, guess, open }) {
+function Cell({ p, right, open }) {
   if (!p) return html`<div class=${`cell empty ${right ? 'r' : ''}`}><span class="n">Empty</span></div>`;
-  const f = face(p, guess);
+  const f = face(p, right);
   return html`<button class=${`cell ${f.cls} ${right ? 'r' : ''}`} onClick=${() => open(p.id)}><span class=${`n ${p.name.length > 10 ? 'long' : ''}`}>${p.name}</span><span class="num">${f.value}</span><span class="vh">${f.say}</span></button>`;
 }
 const inSlot = (side, i) => side.players.find(p => p.lock?.slot === i) || side.players.find(p => p.slot === i && !p.lock);
 
 export function Scoreboard({ week, advice }) {
   if (!week.opp) return html`<div class="notice">No opponent this week.</div>`;
-  const a = advice, gap = a && Math.round(a.me) - Math.round(a.opp), mine = sleeperTotal(week.me), theirs = sleeperTotal(week.opp, a?.oppLocks);
+  const a = advice, gap = a && Math.round(a.me) - Math.round(a.opp), mine = sleeperTotal(week.me), theirs = sleeperTotal(week.opp);
   return html`<section aria-label="Score">
     <div class="score"><div><div class="small quiet">You, likely final</div><div class="num">${a ? Math.round(a.me) : '–'}</div><div class="small quiet">Sleeper ${one(mine.total)}</div></div>
-      <div class="them"><div class="small quiet team">${week.opp.name}</div><div class="num">${a ? Math.round(a.opp) : '–'}</div><div class="small quiet">${!a ? 'Sleeper' : theirs.sure ? `Sleeper ${one(theirs.total)}` : `Sleeper about ${Math.round(theirs.total)}`}</div></div></div>
+      <div class="them"><div class="small quiet team">${week.opp.name}</div><div class="num">${a ? Math.round(a.opp) : '–'}</div><div class="small quiet">${theirs.sure ? `Sleeper ${one(theirs.total)}` : `Sleeper about ${Math.round(theirs.total)}`}</div></div></div>
     <div class="odds"><i style=${`width:${a ? Math.round(a.win * 100) : 50}%`}></i></div>
     <div class="oddsnote"><b>${a ? `${pct(a.win)} to win` : 'Working out your odds'}</b><span class="quiet">${!a ? '' : gap === 0 ? 'Even' : gap > 0 ? `${gap} ahead` : `${-gap} behind`}</span></div>
   </section>`;
 }
 
-export function Matchup({ week, advice, open }) {
-  const guesses = advice?.oppLocks || {};
+export function Matchup({ week, open }) {
   return html`<section aria-label="Lineups"><div class="vs">${week.me.slots.map((name, i) => {
-    const o = week.opp && inSlot(week.opp, i), g = o && !o.lock && !o.open && guesses[o.id];
-    return html`<${Cell} p=${inSlot(week.me, i)} open=${open}/><div class="slot">${name}</div><${Cell} p=${o} right guess=${g} open=${open}/>`;
+    const o = week.opp && inSlot(week.opp, i);
+    return html`<${Cell} p=${inSlot(week.me, i)} open=${open}/><div class="slot">${name}</div><${Cell} p=${o} right open=${open}/>`;
   })}</div>
-  <div class="key"><span><i class="cell lock"></i>Locked</span><span><i class="cell guess"></i>Probably locked (estimate)</span><span><i class="cell due"></i>Decide soon</span><span><i class="cell seen"></i>Played</span><span><i class="cell"></i>Projected</span></div></section>`;
+  <div class="key"><span><i class="cell lock"></i>Locked</span><span><i class="cell ask"></i>Locked or not? Tap to say</span><span><i class="cell due"></i>Decide soon</span><span><i class="cell seen"></i>Played</span><span><i class="cell"></i>Projected</span></div></section>`;
 }
 
 const namesOf = week => Object.fromEntries(week.me.players.map(p => [p.id, p.name]));
@@ -93,29 +92,29 @@ export function Sheet({ week, advice, id, act, close }) {
   useEffect(() => { const d = ref.current; if (!d.open) d.showModal(); return () => d.close(); }, []);
   const mine = week.me.players.some(p => p.id === id), p = (mine ? week.me : week.opp).players.find(x => x.id === id);
   if (!p) return null;
-  const d = mine && p.held && advice?.decisions.find(x => x.id === id), guess = !mine && !p.lock && !p.open && advice?.oppLocks[id], last = [...p.games].reverse().find(g => g.state === 'done');
+  const d = mine && p.held && advice?.decisions.find(x => x.id === id), last = [...p.games].reverse().find(g => g.state === 'done');
   const slot = p.slot >= 0 ? p.slot : null, played = p.games.filter(g => g.state === 'done' && !g.dnp);
   const lockAt = g => { act.lock(p, { gameId: g.id, score: g.score, slot: d?.slot && g.id === p.held.gameId ? d.slot.i : slot }); close(); };
-  const title = p.lock ? `${p.name} is locked at ${one(p.lock.score)}` : d ? headline(d, p.name) : p.passed ? `You passed on ${p.name}'s ${one(last.score)}` : guess ? `${p.name} is probably locked at ${one(guess.score)}` : p.full;
+  const title = p.lock ? `${p.name} is locked at ${one(p.lock.score)}` : d ? headline(d, p.name) : p.passed ? `You passed on ${p.name}'s ${one(last.score)}` : !mine && p.ask ? `Is ${p.name} locked at ${one(p.last.score)}?` : !mine && p.last && p.slot >= 0 ? `${p.name} isn't locked` : p.full;
   const benched = mine && !p.lock && !p.held && !p.passed && last && !last.dnp && p.games.at(-1).state !== 'live' && !p.games.some(g => g.state === 'live');
   return html`<dialog ref=${ref} onClose=${close} onClick=${e => e.target === ref.current && close()} aria-label=${p.full}><div class="sheet">
     <header><h2>${title}</h2><button class="close" onClick=${close}>Close</button></header>
     <p class="small quiet">${[p.full, p.team, p.pos.join('/'), p.slot >= 0 ? `in your ${week.me.slots[p.slot]} slot` : 'on the bench'].join(', ').replace('your', mine ? 'your' : 'their')}</p>
     ${d && html`<p>${reason(d, p)}</p><div class="cmp"><div class=${d.lean === 'lock' ? 'best' : ''}><span class="small quiet">If you lock</span><span class="num">${pct(d.lock.win)}</span><span class="small">to win the week</span></div><div class=${d.lean === 'pass' ? 'best' : ''}><span class="small quiet">If you pass</span><span class="num">${pct(d.pass.win)}</span><span class="small">to win the week</span></div></div>`}
     ${d?.slot && html`<div class="place"><span class="small quiet">${d.lean === 'lock' ? 'Which slot' : 'If you lock him anyway'}</span><b>${slotMoves(d.slot, id, namesOf(week), week.me.slots)}</b><span class="small quiet">${slotReason(d.slot)}</span></div>`}
-    ${guess && html`<p>Sleeper doesn't show locks, so this is an estimate. He's still in their lineup and ${one(guess.score)} is a score worth keeping.</p>`}
+    ${!mine && p.ask && html`<p>Look for the closed padlock on their team in Sleeper. Until you answer, the app treats him as not locked.</p>`}
     ${p.note && html`<p class="small">${p.note.text}</p>`}
     <ul class="games">${p.games.map(g => html`<li><span>${vs(g)}</span>
       ${picking && g.state === 'done' && !g.dnp ? html`<button class="link" onClick=${() => lockAt(g)}>Locked at ${one(g.score)}</button>` : html`<b>${g.state === 'next' ? (g.p < .1 ? 'Out' : `${Math.round(g.mean)} projected`) : g.dnp ? 'Did not play' : `${one(g.score)}${g.state === 'live' ? ' so far' : ''}`}</b>`}</li>`)}</ul>
     ${mine && p.held?.deadline && html`<p class="small quiet">Decide before ${when(p.held.deadline)}${sameDay(p.held.deadline) ? ' today' : ''}.</p>`}
     ${benched && html`<p class="small quiet">This score can't be locked because he looks to have been on your bench, or a later game has started.</p>`}
     <div class="btns">
-      ${p.lock ? html`<button class="b" onClick=${() => { act.unlock(p); close(); }}>He isn't locked</button>`
+      ${p.lock ? html`<button class="b" onClick=${() => { mine || !p.last ? act.unlock(p) : act.notLocked(p); close(); }}>He isn't locked</button>`
         : d ? html`<button class=${`b ${d.lean === 'lock' ? 'go' : ''}`} onClick=${() => lockAt(p.games.find(g => g.id === p.held.gameId))}>I locked him</button><button class=${`b ${d.lean === 'pass' ? 'go' : ''}`} onClick=${() => { act.pass(p); close(); }}>I passed</button><button class="b" onClick=${() => { act.started(p, p.held.gameId, false); close(); }}>He was on my bench</button>`
         : p.passed ? html`<button class="b" onClick=${() => { act.unpass(p, last.id); close(); }}>Undo pass</button>`
-        : guess ? html`<button class="b go" onClick=${() => { act.lock(p, { gameId: p.games.find(g => g.day === guess.day).id, score: guess.score, slot }); close(); }}>Yes, he's locked</button><button class="b" onClick=${() => { act.notLocked(p); close(); }}>He isn't locked</button>`
+        : !mine && p.last && p.slot >= 0 ? html`<button class="b" onClick=${() => { act.lock(p, { gameId: p.last.id, score: p.last.score, slot }); close(); }}>He's locked at ${one(p.last.score)}</button>${p.ask && html`<button class="b" onClick=${() => { act.notLocked(p); close(); }}>He isn't locked</button>`}`
         : benched ? html`<button class="b" onClick=${() => { act.started(p, last.id, true); close(); }}>He was starting</button>` : null}
-      ${!p.lock && played.length > 0 && !picking && html`<button class="b" onClick=${() => pick(true)}>${mine ? 'I locked a different game' : "He's locked at another score"}</button>`}
+      ${!p.lock && played.length > (mine ? 0 : 1) && !picking && html`<button class="b" onClick=${() => pick(true)}>${mine ? 'I locked a different game' : "He's locked at another score"}</button>`}
     </div></div></dialog>`;
 }
 

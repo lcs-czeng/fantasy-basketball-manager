@@ -95,3 +95,21 @@ test('once Sleeper reloads after a lock, its slot is the real one', () => {
   const locks = { a: { gameId: 'g1', score: 24, slot: 1, at: '2026-12-30T10:00:00Z' } }, slot = at => find(buildWeek(raw({ at }), { locks }, mine, now), 'a').lock.slot;
   assert.equal(slot('2026-12-30T09:59:00Z'), 1); assert.equal(slot('2026-12-30T10:01:00Z'), 0);
 });
+
+test('asks about an opponent once per game he plays, until you answer', () => {
+  const x = (entered, over) => find(buildWeek(raw(over), entered, mine, now), 'x');
+  assert.equal(x({}).ask, true); assert.equal(x({ open: { x: 'g3' } }).ask, false); assert.equal(x({ locks: { x: { gameId: 'g3', score: 7, slot: 0 } } }).ask, false);
+  const later = { schedule: schedule.map(g => g.game_id === 'g4' ? { ...g, status: 'complete' } : g), stats: [row('x', 'g3', { pts: 10, min: 30 }), row('x', 'g4', { pts: 12, min: 30 })] };
+  assert.equal(x({ open: { x: 'g3' } }, later).ask, true, 'a new score is a new question'); assert.equal(x({ open: { x: 'g4' } }, later).ask, false);
+  assert.equal(find(buildWeek(raw(), {}, mine, now), 'c').ask, false, 'nobody asks about the bench');
+});
+
+test('answers from before games were recorded cover only games up to that day', () => {
+  const x = at => find(buildWeek(raw(), { open: { x: true }, stamps: { 'open/x': at } }, mine, now), 'x').ask;
+  assert.equal(x('2026-12-30T07:56:00Z'), false); assert.equal(x('2026-12-28T12:00:00Z'), true);
+});
+
+test('a lineup saved with only my starters says nothing about the opponent', () => {
+  const lineups = ids => ({ lineups: { g3: { at: '2026-12-30T00:30:00Z', ids } } });
+  assert.ok(find(buildWeek(raw(), lineups(['a', 'b']), mine, now), 'x').held); assert.equal(find(buildWeek(raw(), lineups(['a', 'b', 'y']), mine, now), 'x').held, null);
+});

@@ -1,13 +1,12 @@
 // Sleeper's own projected total, worked out from a real lineup: locked scores, plus the last game of the week for
 // everyone else in the lineup, because that is what counts when nothing is locked. It expects no choices to be made,
-// so it runs lower than the app's likely final. guesses: locks the app assumes for an opponent.
-export function sleeperTotal(side, guesses = {}) {
-  let total = 0, sure = true;
+// so it runs lower than the app's likely final. sure: every score has been marked locked or not.
+export function sleeperTotal(side) {
+  let total = 0;
   for (const p of side.players) {
     if (p.slot < 0 && !p.lock) continue;
-    const lock = p.lock || (!p.open && guesses[p.id]), last = p.games.at(-1);
-    total += lock ? lock.score : !last ? 0 : last.state === 'next' ? last.base : last.mean;
-    if (!p.lock && !p.open && p.games.some(g => g.state === 'done' && !g.dnp)) sure = false;
+    const last = p.games.at(-1);
+    total += p.lock ? p.lock.score : !last ? 0 : last.state === 'next' ? last.base : last.mean;
   }
-  return { total, sure };
+  return { total, sure: !side.players.some(p => p.ask) };
 }

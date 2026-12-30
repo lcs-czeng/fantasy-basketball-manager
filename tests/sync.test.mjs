@@ -47,9 +47,9 @@ test('two devices with different locks from before syncing end up agreeing', () 
   phone = sync(phone, db); mac = sync(mac, db); phone = sync(phone, db); assert.deepEqual(mac.locks, phone.locks);
 });
 test('passed, open and benched marks travel too, including a "no"', () => {
-  const db = table(); let e = {}; e = tap(e, edit.pass(e, 'a', 'g'), T(1)); e = tap(e, edit.notLocked(e, 'b'), T(2)); e = tap(e, edit.started(e, 'c', 'g', false), T(3));
+  const db = table(); let e = {}; e = tap(e, edit.pass(e, 'a', 'g'), T(1)); e = tap(e, edit.notLocked(e, 'b', 'g'), T(2)); e = tap(e, edit.started(e, 'c', 'g', false), T(3));
   sync(e, db); const mac = sync({}, db);
-  assert.deepEqual([mac.passed, mac.open, mac.started], [{ 'g|a': true }, { b: true }, { 'g|c': false }]);
+  assert.deepEqual([mac.passed, mac.open, mac.started], [{ 'g|a': true }, { b: 'g' }, { 'g|c': false }]);
 });
 test('the lineup seen closest to tip-off is kept, without sending every refresh', () => {
   const row = { key: 'lineups/g', value: { at: T(0), ids: ['a'] }, changed_at: T(0) };

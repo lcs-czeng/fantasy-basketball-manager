@@ -55,16 +55,16 @@ export function buildWeek(raw, entered, { rosterId }, now = new Date()) {
   for (const r of raw.projections) { info.set(r.player_id, r); proj.set(r.player_id + r.game_id, r); }
   for (const r of raw.stats) stat.set(r.player_id + r.game_id, r.stats);
   const byTeam = {}; for (const g of games) for (const t of [g.home.team, g.away.team]) (byTeam[t] ??= []).push(g);
-  const { locks = {}, open = {}, started = {}, passed = {}, lineups = {} } = entered;
+  const { locks = {}, open = {}, started = {}, passed = {}, lineups = {}, stamps = {} } = entered;
 
-  const wasStarting = (id, slot, g) => {
+  const wasStarting = (id, slot, g, team) => {
     const said = started[`${g.id}|${id}`]; if (said != null) return said;
     const seen = lineups[g.id], tip = g.tip && Date.parse(g.tip);
-    if (seen && (!tip || tip - Date.parse(seen.at) < 3 * HOUR)) return seen.ids.includes(id);
+    if (seen && seen.ids.some(x => team.includes(x)) && (!tip || tip - Date.parse(seen.at) < 3 * HOUR)) return seen.ids.includes(id);
     return slot >= 0;
   };
 
-  const player = (id, starters) => {
+  const player = (id, starters, roster) => {
     const r = info.get(id), p = r?.player || {}, team = r?.team || p.team || '', slot = starters.indexOf(id);
     const note = raw.notes?.[plain(`${p.first_name || ''} ${p.last_name || ''}`)] || null;
     const mineGames = (byTeam[team] || []).slice().sort((a, b) => a.date.localeCompare(b.date)), status = standing(note, p.injury_status, mineGames.find(g => STATE[g.status] === 'next'));
@@ -83,15 +83,18 @@ export function buildWeek(raw, entered, { rosterId }, now = new Date()) {
     // A locked player can't move, so once Sleeper has been read again its slot is the right one.
     const said = locks[id] || null, lock = said && slot >= 0 && (!said.at || raw.at > said.at) ? { ...said, slot } : said, played = list.filter(g => g.state !== 'next'), last = played.at(-1), after = list.find(g => g.state === 'next');
     const saidPass = !!last && !!passed[`${last.id}|${id}`];
-    const held = !lock && !saidPass && last?.state === 'done' && !last.dnp && wasStarting(id, slot, last)
+    const held = !lock && !saidPass && last?.state === 'done' && !last.dnp && wasStarting(id, slot, last, roster)
       ? { score: last.score, day: last.day, gameId: last.id, deadline: after?.tip || null, before: after?.id || null } : null;
-    return { id, name: p.last_name || id, full: `${p.first_name || ''} ${p.last_name || ''}`.trim(), pos: p.fantasy_positions || [], team, status, note, slot, avg: Math.round((avg.get(id) || 0) * 10) / 10, games: list, lock, held, passed: !lock && saidPass, open: !!open[id] };
+    // Sleeper doesn't publish locks, so each score of a starter is a question until it's marked locked or not.
+    const scored = list.filter(g => g.state === 'done' && !g.dnp).at(-1) || null, answer = open[id], when = stamps[`open/${id}`];
+    const answered = !!scored && (answer === true ? !when || scored.date <= etDate(new Date(when)) : answer === scored.id);
+    return { id, name: p.last_name || id, full: `${p.first_name || ''} ${p.last_name || ''}`.trim(), pos: p.fantasy_positions || [], team, status, note, slot, avg: Math.round((avg.get(id) || 0) * 10) / 10, games: list, lock, held, passed: !lock && saidPass, last: scored, ask: slot >= 0 && !lock && !!scored && !answered };
   };
 
   const side = m => {
     const ro = rosters.find(r => r.roster_id === m.roster_id) || {}, u = users.find(x => x.user_id === ro.owner_id) || {}, s = ro.settings || {};
     return { rosterId: m.roster_id, name: u.metadata?.team_name || u.display_name || `Team ${m.roster_id}`, record: `${s.wins ?? 0}-${s.losses ?? 0}`, slots,
-      gap: shortfall(raw.expected, m.roster_id, (s.fpts || 0) + (s.fpts_decimal || 0) / 100), players: (m.players || []).map(id => player(id, m.starters || [])) };
+      gap: shortfall(raw.expected, m.roster_id, (s.fpts || 0) + (s.fpts_decimal || 0) / 100), players: (m.players || []).map(id => player(id, m.starters || [], m.players)) };
   };
   const mine = matchups.find(m => m.roster_id === rosterId), other = mine?.matchup_id != null && matchups.find(m => m.matchup_id === mine.matchup_id && m.roster_id !== rosterId);
   return { week: raw.week, league: league.name, dates, days: dates.length, today, me: mine ? side(mine) : null, opp: other ? side(other) : null };

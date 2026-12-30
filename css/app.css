@@ -33,7 +33,7 @@ a { color: var(--lock); }
 .cell.r { flex-direction: row-reverse; }
 .cell.seen { border-style: solid; border-color: var(--seen); background: var(--seen); }
 .cell.due { border-style: solid; border-color: var(--ball); background: var(--ballsoft); }
-.cell.guess { border-style: solid; border-color: var(--lock); background: var(--locksoft); }
+.cell.ask { border-style: solid; border-color: var(--lock); background: var(--locksoft); }
 .cell.lock { border-style: solid; border-color: var(--lock); background: var(--lock); color: #fff; }
 .cell.empty { color: var(--quiet); }
 .key { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 14px; font-size: 13px; color: var(--quiet); }
@@ -75,7 +75,7 @@ dialog[open] { animation: rise .22s ease-out; } @keyframes rise { from { transfo
 .setup { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 72px) 24px 40px; } .setup h1 { font-size: 30px; line-height: 1.15; font-weight: 750; font-stretch: 112%; } .setup p { margin-top: 10px; }
 .setup label, .fields label { display: block; margin: 26px 0 6px; font-weight: 650; } .fields label { margin-top: 16px; } .setup input, .fields input { width: 100%; min-height: 50px; padding: 0 14px; font: inherit; border: 1.5px solid var(--dash); border-radius: 12px; background: var(--surface); color: inherit; }
 .setup .b, .fields .b { display: block; width: 100%; margin-top: 16px; }
-.ask { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; } .ask .link:first-child { padding-left: 0; }
+.prompt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; } .prompt .link:first-child { padding-left: 0; }
 
 .wide { display: none; }
 @media (min-width: 1000px) {

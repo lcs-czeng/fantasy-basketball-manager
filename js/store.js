@@ -22,7 +22,7 @@ export const edit = {
   lock: (e, id, lock) => { const open = { ...e.open }; delete open[id]; return { ...e, locks: { ...e.locks, [id]: lock }, open }; },
   unlock: (e, id) => { const locks = { ...e.locks }; delete locks[id]; return { ...e, locks }; },
   pass: (e, id, gameId, on = true) => { const passed = { ...e.passed }; if (on) passed[`${gameId}|${id}`] = true; else delete passed[`${gameId}|${id}`]; return { ...e, passed }; },
-  notLocked: (e, id, on = true) => { const open = { ...e.open }; if (on) open[id] = true; else delete open[id]; return { ...edit.unlock(e, id), open }; },
+  notLocked: (e, id, gameId) => ({ ...edit.unlock(e, id), open: { ...e.open, [id]: gameId } }),
   started: (e, id, gameId, was) => ({ ...e, started: { ...e.started, [`${gameId}|${id}`]: was } }),
   // Who was starting, saved until each game begins, so a bench score is never offered as a lock.
   lineup: (e, games, ids, at) => { const lineups = { ...e.lineups }; for (const g of games) if (g.status === 'pre_game') lineups[g.game_id] = { at, ids }; return { ...e, lineups }; },
