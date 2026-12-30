@@ -64,6 +64,8 @@ dialog[open] { animation: rise .22s ease-out; } @keyframes rise { from { transfo
 .close { flex: none; padding: 4px 0 8px 12px; font-weight: 650; color: var(--quiet); }
 .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 15px; }
 .cmp div { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; } .cmp .best { border-color: var(--lock); } .cmp .num { display: block; font-size: 23px; }
+.where { display: block; margin-top: 4px; font-weight: 600; }
+.place { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 9px; } .place span, .place b { display: block; } .place b { font-weight: 650; margin: 2px 0; }
 .btns { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
 .b { flex: 1 1 45%; min-height: 48px; text-align: center; padding: 11px 8px; border-radius: 12px; font-weight: 650; border: 1.5px solid var(--dash); } .b.go { background: var(--lock); border-color: var(--lock); color: #fff; }
 .games { margin-top: 15px; border-top: 1px solid var(--line); list-style: none; } .games li { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 42px; border-bottom: 1px solid var(--line); font-size: 15px; }

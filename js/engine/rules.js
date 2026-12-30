@@ -3,6 +3,8 @@ const FITS = { PG: ['PG'], SG: ['SG'], G: ['PG', 'SG'], SF: ['SF'], PF: ['PF'], 
 
 export const isStartingSlot = name => name in FITS;
 export const eligible = (slot, positions) => positions.some(p => FITS[slot]?.includes(p));
+// Everyone who fits slot a also fits slot b, so filling a and keeping b open can't be the worse choice.
+export const narrower = (a, b) => a !== b && FITS[a].every(x => FITS[b].includes(x));
 
 export function score(stats, scoring) {
   let total = 0;

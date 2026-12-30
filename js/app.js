@@ -67,7 +67,8 @@ function Main({ settings, leave }) {
     const back = changes(next, entered); save(changes(entered, next)); setToast({ text, undo: () => { save(back); setToast(null); } });
   };
   const act = {
-    lock: (p, l) => change(edit.lock(entered, p.id, l), `${p.name} locked at ${one(l.score)}`), unlock: p => change(edit.unlock(entered, p.id), `${p.name} unlocked`),
+    lock: (p, l) => { change(edit.lock(entered, p.id, { ...l, at: new Date().toISOString() }), `${p.name} locked at ${one(l.score)}`); refresh(); }, // the slot may have changed in Sleeper
+     unlock: p => change(edit.unlock(entered, p.id), `${p.name} unlocked`),
     pass: p => change(edit.pass(entered, p.id, p.held.gameId), `Passed on ${p.name}`), unpass: (p, g) => change(edit.pass(entered, p.id, g, false), 'Pass removed'),
     notLocked: p => change(edit.notLocked(entered, p.id), `${p.name} marked open`), started: (p, g, was) => change(edit.started(entered, p.id, g, was), was ? `${p.name} was starting` : `${p.name} was benched`),
   };

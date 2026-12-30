@@ -90,3 +90,8 @@ test('injury notes are read for what they say about the next game', () => {
   assert.deepEqual(p('Ace (knee) is out indefinitely.'), ['Out', .03]);
   assert.deepEqual(p("Ace (knee) is probable for Wednesday's game."), ['Probable', .97]);
 });
+
+test('once Sleeper reloads after a lock, its slot is the real one', () => {
+  const locks = { a: { gameId: 'g1', score: 24, slot: 1, at: '2026-12-30T10:00:00Z' } }, slot = at => find(buildWeek(raw({ at }), { locks }, mine, now), 'a').lock.slot;
+  assert.equal(slot('2026-12-30T09:59:00Z'), 1); assert.equal(slot('2026-12-30T10:01:00Z'), 0);
+});

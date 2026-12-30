@@ -1,5 +1,5 @@
 import { html, useEffect, useRef, useState } from '../../vendor/preact-htm.js';
-import { one, pct, dayName, when, vs, headline, reason, age, sameDay } from './words.js';
+import { one, pct, dayName, when, vs, headline, reason, age, sameDay, slotMoves, slotReason } from './words.js';
 
 const DAY_MS = 864e5;
 export const isDue = p => !!p.held && (p.held.deadline ? Date.parse(p.held.deadline) - Date.now() < DAY_MS : true);
@@ -44,6 +44,8 @@ export function Matchup({ week, advice, open }) {
   <div class="key"><span><i class="cell lock"></i>Locked</span><span><i class="cell guess"></i>Probably locked (estimate)</span><span><i class="cell due"></i>Decide soon</span><span><i class="cell seen"></i>Played</span><span><i class="cell"></i>Projected</span></div></section>`;
 }
 
+const namesOf = week => Object.fromEntries(week.me.players.map(p => [p.id, p.name]));
+
 export function Decisions({ week, advice, open }) {
   const by = Object.fromEntries(week.me.players.map(p => [p.id, p]));
   if (!week.opp) return html`<p class="quiet">No opponent this week, so there's nothing to decide.</p>`;
@@ -51,7 +53,7 @@ export function Decisions({ week, advice, open }) {
   const list = advice.decisions.filter(d => by[d.id]?.held);
   if (!list.length) return html`<p class="quiet">Nothing to decide right now. A decision shows up here after each of your starters plays.</p>`;
   return html`<ul class="list">${list.map(d => html`<li key=${d.id}><button class="item" onClick=${() => open(d.id)}>
-    <span><b>${headline(d, by[d.id].name)}</b><span class="small quiet" style="display:block">${reason(d, by[d.id])}</span></span>
+    <span><b>${headline(d, by[d.id].name)}</b><span class="small quiet" style="display:block">${reason(d, by[d.id])}</span>${d.lean === 'lock' && d.slot && html`<span class="small where">${slotMoves(d.slot, d.id, namesOf(week), week.me.slots)}</span>`}${d.lean === 'pass' && d.call === 'close' && d.slot && html`<span class="small where">If you lock him, use ${d.slot.name}.${d.slot.steps.length ? ' Tap for the moves.' : ''}</span>`}</span>
     <span class=${`tag ${isDue(by[d.id]) ? 'hot' : ''}`}>${d.deadline ? when(d.deadline) : ''}</span></button></li>`)}</ul>`;
 }
 
@@ -92,13 +94,14 @@ export function Sheet({ week, advice, id, act, close }) {
   if (!p) return null;
   const d = mine && p.held && advice?.decisions.find(x => x.id === id), guess = !mine && !p.lock && !p.open && advice?.oppLocks[id], last = [...p.games].reverse().find(g => g.state === 'done');
   const slot = p.slot >= 0 ? p.slot : null, played = p.games.filter(g => g.state === 'done' && !g.dnp);
-  const lockAt = g => { act.lock(p, { gameId: g.id, score: g.score, slot }); close(); };
+  const lockAt = g => { act.lock(p, { gameId: g.id, score: g.score, slot: d?.slot && g.id === p.held.gameId ? d.slot.i : slot }); close(); };
   const title = p.lock ? `${p.name} is locked at ${one(p.lock.score)}` : d ? headline(d, p.name) : p.passed ? `You passed on ${p.name}'s ${one(last.score)}` : guess ? `${p.name} is probably locked at ${one(guess.score)}` : p.full;
   const benched = mine && !p.lock && !p.held && !p.passed && last && !last.dnp && p.games.at(-1).state !== 'live' && !p.games.some(g => g.state === 'live');
   return html`<dialog ref=${ref} onClose=${close} onClick=${e => e.target === ref.current && close()} aria-label=${p.full}><div class="sheet">
     <header><h2>${title}</h2><button class="close" onClick=${close}>Close</button></header>
     <p class="small quiet">${[p.full, p.team, p.pos.join('/'), p.slot >= 0 ? `in your ${week.me.slots[p.slot]} slot` : 'on the bench'].join(', ').replace('your', mine ? 'your' : 'their')}</p>
     ${d && html`<p>${reason(d, p)}</p><div class="cmp"><div class=${d.lean === 'lock' ? 'best' : ''}><span class="small quiet">If you lock</span><span class="num">${pct(d.lock.win)}</span><span class="small">to win the week</span></div><div class=${d.lean === 'pass' ? 'best' : ''}><span class="small quiet">If you pass</span><span class="num">${pct(d.pass.win)}</span><span class="small">to win the week</span></div></div>`}
+    ${d?.slot && html`<div class="place"><span class="small quiet">${d.lean === 'lock' ? 'Which slot' : 'If you lock him anyway'}</span><b>${slotMoves(d.slot, id, namesOf(week), week.me.slots)}</b><span class="small quiet">${slotReason(d.slot)}</span></div>`}
     ${guess && html`<p>Sleeper doesn't show locks, so this is an estimate. He's still in their lineup and ${one(guess.score)} is a score worth keeping.</p>`}
     ${p.note && html`<p class="small">${p.note.text}</p>`}
     <ul class="games">${p.games.map(g => html`<li><span>${vs(g)}</span>

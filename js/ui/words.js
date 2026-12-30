@@ -18,7 +18,7 @@ export function odds(p) {
   return `about a ${a} in ${b} chance`;
 }
 export function headline(d, name) {
-  if (d.call === 'lock') return `Lock ${name} at ${one(d.score)}`;
+  if (d.call === 'lock') return `Lock ${name} at ${one(d.score)}${d.slot ? ` in ${d.slot.name}` : ''}`;
   if (d.call === 'pass') return `Pass on ${name}'s ${one(d.score)}`;
   return `${name} at ${one(d.score)} is close`;
 }
@@ -30,3 +30,15 @@ export function reason(d, p) {
   return d.call === 'close' ? `${base} The odds are nearly even either way. I lean ${d.lean}.` : base;
 }
 export const age = (iso, now = Date.now()) => { const m = Math.round((now - Date.parse(iso)) / 60000); return m < 2 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 2160 ? 'yesterday' : `${Math.round(m / 1440)} days ago`; };
+
+// Where to lock a player: the moves to make in Sleeper, then why. names: player id -> name, slots: slot names in order.
+export function slotMoves(s, id, names, slots) {
+  const step = x => x.swap ? `swap ${names[x.swap[0]]} with ${names[x.swap[1]]}` : x.bench ? `bench ${names[x.bench]}` : `move ${names[x.move]} to ${slots[x.to]}`;
+  if (!s.steps.length) return `Lock ${names[id]} in ${s.name}, where he is now.`;
+  return `${s.after.length ? `After locking ${s.after.map(i => names[i]).join(' and ')}` : 'In Sleeper'}, ${s.steps.map(step).join(', then ')}. Then lock ${names[id]} in ${s.name}.`;
+}
+export function slotReason(s) {
+  if (s.only) return `${s.name} is the only open slot he can take.`;
+  if (s.tie) return s.steps.length ? `More than one slot gives about the same odds, but ${s.others ? `only ${s.others}` : 'none'} of your other players could fill ${s.name}. Using it keeps the easier slots open.` : 'More than one slot gives about the same odds, so there is no need to move him.';
+  return s.cost >= 1 ? `Any other slot would cost you about ${Math.round(s.cost)} ${Math.round(s.cost) === 1 ? 'point' : 'points'}.` : 'It gives you the best odds with the players you have left.';
+}

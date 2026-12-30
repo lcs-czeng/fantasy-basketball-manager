@@ -80,7 +80,8 @@ export function buildWeek(raw, entered, { rosterId }, now = new Date()) {
       }
       return out;
     });
-    const lock = locks[id] || null, played = list.filter(g => g.state !== 'next'), last = played.at(-1), after = list.find(g => g.state === 'next');
+    // A locked player can't move, so once Sleeper has been read again its slot is the right one.
+    const said = locks[id] || null, lock = said && slot >= 0 && (!said.at || raw.at > said.at) ? { ...said, slot } : said, played = list.filter(g => g.state !== 'next'), last = played.at(-1), after = list.find(g => g.state === 'next');
     const saidPass = !!last && !!passed[`${last.id}|${id}`];
     const held = !lock && !saidPass && last?.state === 'done' && !last.dnp && wasStarting(id, slot, last)
       ? { score: last.score, day: last.day, gameId: last.id, deadline: after?.tip || null, before: after?.id || null } : null;

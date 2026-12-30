@@ -106,6 +106,8 @@ function play(prep, luck, n, { force = {}, lean = 0 } = {}) {
       }
     };
     const held = [];
+    // force: a slot number locks him there, 'lock' leaves the slot open, 'pass' waits for his next game.
+    for (let i = 0; i < m; i++) if (players[i].held && !taken[i] && typeof force[players[i].id] === 'number') lock(i, players[i].held.score, force[players[i].id]);
     for (let i = 0; i < m; i++) {
       const p = players[i]; if (!p.held || taken[i]) continue;
       if (force[p.id] === 'lock') lock(i, p.held.score, p.slot >= 0 && free[p.slot] ? p.slot : undefined);
@@ -150,12 +152,12 @@ export function table({ me, opp, days, today, n = 4000, seed = 1 }) {
   return {
     opp: mean(theirs),
     // Tries playing it safer, normal and bolder afterwards, and keeps whichever wins most often.
-    run(force = {}) {
+    run(force = {}, leans = [0, -4, 4], count = n) {
       let best = null;
-      for (const lean of [0, -4, 4]) {
-        const mine = slip(play(a, luckA, n, { force, lean }), me, rng(seed + 7)); let w = 0;
-        for (let r = 0; r < n; r++) w += mine[r] > theirs[r] ? 1 : mine[r] === theirs[r] ? .5 : 0;
-        const res = { win: w / n, me: mean(mine) };
+      for (const lean of leans) {
+        const mine = slip(play(a, luckA, count, { force, lean }), me, rng(seed + 7)); let w = 0;
+        for (let r = 0; r < count; r++) w += mine[r] > theirs[r] ? 1 : mine[r] === theirs[r] ? .5 : 0;
+        const res = { win: w / count, me: mean(mine) };
         if (!best || res.win > best.win + .002) best = res;
       }
       return best;
