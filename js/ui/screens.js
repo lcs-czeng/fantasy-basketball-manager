@@ -1,4 +1,5 @@
 import { html, useEffect, useRef, useState } from '../../vendor/preact-htm.js';
+import { sleeperTotal } from '../engine/sleeper.js';
 import { one, pct, dayName, when, vs, headline, reason, age, sameDay, slotMoves, slotReason } from './words.js';
 
 const DAY_MS = 864e5;
@@ -26,10 +27,10 @@ const inSlot = (side, i) => side.players.find(p => p.lock?.slot === i) || side.p
 
 export function Scoreboard({ week, advice }) {
   if (!week.opp) return html`<div class="notice">No opponent this week.</div>`;
-  const a = advice, gap = a && Math.round(a.me) - Math.round(a.opp);
+  const a = advice, gap = a && Math.round(a.me) - Math.round(a.opp), mine = sleeperTotal(week.me), theirs = sleeperTotal(week.opp, a?.oppLocks);
   return html`<section aria-label="Score">
-    <div class="score"><div><div class="small quiet">You, projected</div><div class="num">${a ? Math.round(a.me) : '–'}</div></div>
-      <div class="them"><div class="small quiet team">${week.opp.name}</div><div class="num">${a ? Math.round(a.opp) : '–'}</div></div></div>
+    <div class="score"><div><div class="small quiet">You, likely final</div><div class="num">${a ? Math.round(a.me) : '–'}</div><div class="small quiet">Sleeper ${one(mine.total)}</div></div>
+      <div class="them"><div class="small quiet team">${week.opp.name}</div><div class="num">${a ? Math.round(a.opp) : '–'}</div><div class="small quiet">${!a ? 'Sleeper' : theirs.sure ? `Sleeper ${one(theirs.total)}` : `Sleeper about ${Math.round(theirs.total)}`}</div></div></div>
     <div class="odds"><i style=${`width:${a ? Math.round(a.win * 100) : 50}%`}></i></div>
     <div class="oddsnote"><b>${a ? `${pct(a.win)} to win` : 'Working out your odds'}</b><span class="quiet">${!a ? '' : gap === 0 ? 'Even' : gap > 0 ? `${gap} ahead` : `${-gap} behind`}</span></div>
   </section>`;
