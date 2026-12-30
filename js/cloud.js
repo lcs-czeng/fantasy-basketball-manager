@@ -48,3 +48,7 @@ export async function saveOdds(s, week, { win, me, opp }) {
   const before = last; last = { week, win };
   try { await data('odds', { method: 'POST', headers: { prefer: 'return=minimal' }, body: JSON.stringify({ league_id: s.leagueId, season: s.season, week, win, me, opp }) }); } catch (e) { last = before; console.error(e); }
 }
+
+export const saveDevice = row => data('push_devices?on_conflict=endpoint', { method: 'POST', headers: { prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row) });
+export const removeDevice = endpoint => data(`push_devices?endpoint=eq.${encodeURIComponent(endpoint)}`, { method: 'DELETE' });
+export async function alerts(action) { const r = await call('/functions/v1/alerts', { method: 'POST', token: await token(), body: JSON.stringify({ action }) }); if (!r.ok) throw new Error(`alerts answered ${r.status}`); return r.json(); }

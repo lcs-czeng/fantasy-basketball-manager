@@ -18,13 +18,13 @@ export async function findLeagues(username) {
 }
 
 let seasonCache = null; // season averages change once a day
-export async function loadRaw({ leagueId, userId }) {
+export async function loadRaw({ leagueId, userId }, { averages: wantAverages = true } = {}) {
   const state = await get(`${V1}/state/nba`), week = state.week, season = state.season, L = `${V1}/league/${leagueId}`;
-  if (!seasonCache || Date.now() - seasonCache.at > 6 * 3600e3 || seasonCache.season !== season) seasonCache = { at: Date.now(), season, rows: get(`${API}/stats/nba/${season}?season_type=regular`) };
-  seasonCache.rows.catch(() => { seasonCache = null; });
+  if (wantAverages && (!seasonCache || Date.now() - seasonCache.at > 6 * 3600e3 || seasonCache.season !== season)) seasonCache = { at: Date.now(), season, rows: get(`${API}/stats/nba/${season}?season_type=regular`) };
+  seasonCache?.rows.catch(() => { seasonCache = null; });
   const [league, users, rosters, matchups, schedule, projections, stats, averages, injuries] = await Promise.all([
     get(L), get(`${L}/users`), get(`${L}/rosters`), get(`${L}/matchups/${week}`), get(`${API}/schedule/nba/regular/${season}`),
-    get(`${API}/projections/nba/${season}/${week}?season_type=regular`), get(`${API}/stats/nba/${season}/${week}?season_type=regular`), seasonCache.rows, soft(get(`${ESPN}/injuries`))]);
+    get(`${API}/projections/nba/${season}/${week}?season_type=regular`), get(`${API}/stats/nba/${season}/${week}?season_type=regular`), wantAverages ? seasonCache.rows : [], soft(get(`${ESPN}/injuries`))]);
   const games = schedule.filter(g => g.week === week), dates = [...new Set(games.map(g => g.date))];
   const boards = await Promise.all(dates.map(d => soft(get(`${ESPN}/scoreboard?dates=${d.replaceAll('-', '')}`))));
   const roster = rosters.find(r => r.owner_id === userId || r.co_owners?.includes(userId)), mine = matchups.find(m => m.roster_id === roster?.roster_id);

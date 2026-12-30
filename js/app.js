@@ -2,6 +2,7 @@ import { html, render, useEffect, useMemo, useRef, useState } from '../vendor/pr
 import { store, edit } from './store.js';
 import { changes, apply, merge } from './sync.js';
 import * as cloud from './cloud.js';
+import * as alerts from './alerts.js';
 import { findLeagues, loadRaw } from './data/load.js';
 import { buildWeek } from './data/week.js';
 import { Scoreboard, Matchup, Decisions, Starters, Board, News, Sheet, Setup, SignIn, isDue } from './ui/screens.js';
@@ -14,8 +15,9 @@ function Main({ settings, leave }) {
   const [raw, setRaw] = useState(() => store.raw(settings)), [expected, setExpected] = useState(() => raw ? store.expected({ ...settings, season: raw.season }) : {});
   const [measured, setMeasured] = useState(false); // manager history has been checked, so the odds are worth showing
   const [entered, setEntered] = useState({}), [advice, setAdvice] = useState(null), [error, setError] = useState(null), [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState('Matchup'), [who, setWho] = useState(null), [toast, setToast] = useState(null), [tick, setTick] = useState(0);
+  const [tab, setTab] = useState(() => TABS.find(t => location.hash === `#${t}`) || 'Matchup'), [who, setWho] = useState(null), [toast, setToast] = useState(null), [tick, setTick] = useState(0);
   const [synced, setSynced] = useState(cloud.signedIn() ? 'on' : 'off'), [signing, setSigning] = useState(false), [asked, setAsked] = useState(store.askedToSync);
+  const [alert, setAlert] = useState(null), [alertAsked, setAlertAsked] = useState(store.askedForAlerts), [alertNote, setAlertNote] = useState('');
   const job = useRef(0), loading = useRef(false), key = raw && { ...settings, season: raw.season };
   const latest = useRef({}), place = useRef(raw && { key, week: raw.week }); // newest entries, and the week they belong to
   const put = e => { latest.current = e; setEntered(e); return store.saveEntered(place.current.key, place.current.week, e); };
@@ -30,6 +32,12 @@ function Main({ settings, leave }) {
       setSynced('on');
     } catch (e) { console.error(e); setSynced(cloud.signedIn() ? 'failed' : 'off'); }
   };
+
+  useEffect(() => { alerts.status().then(setAlert); const go = e => { if (TABS.includes(e.data?.open)) setTab(e.data.open); }; navigator.serviceWorker?.addEventListener('message', go); return () => navigator.serviceWorker?.removeEventListener('message', go); }, []);
+  useEffect(() => { if (measured && synced === 'on') alerts.keepUp(settings, expected).catch(console.error); }, [measured, synced]);
+  const alertAct = async (f, done) => { setAlertNote('One moment'); try { const r = await f(); setAlertNote(done(r)); } catch (e) { console.error(e); setAlertNote("That didn't work. Try again in a minute."); } setAlert(await alerts.status()); };
+  const alertsOn = () => alertAct(async () => await alerts.turnOn(settings, expected) === 'on' && alerts.test(), r => r ? 'Alerts are on. A test should arrive in a few seconds.' : 'Alerts were not allowed.');
+  const alertsTest = () => alertAct(alerts.test, r => r.devices.some(s => s >= 200 && s < 300) ? 'Test sent. It should arrive in a few seconds.' : "The test couldn't be delivered.");
 
   const refresh = async () => {
     if (loading.current) return; loading.current = true; setBusy(true);
@@ -80,10 +88,15 @@ function Main({ settings, leave }) {
     ${error && html`<div class="notice" role="alert">${error} Showing numbers from ${age(raw.at)}.</div>`}
     ${raw.partial && !error && html`<div class="notice">ESPN isn't answering, so game times or injury news may be missing.</div>`}
     ${synced === 'failed' && html`<div class="notice">Can't sync right now. What you tap is saved on this device and sent later.</div>`}
-    ${synced === 'off' && !asked && html`<div class="notice prompt"><span>Sign in to keep locks the same on your phone and Mac.</span><span><button class="link" onClick=${() => setSigning(true)}>Sign in</button><button class="link quiet" onClick=${() => { store.saveAskedToSync(); setAsked(true); }}>Not now</button></span></div>`}`;
+    ${synced === 'off' && !asked && html`<div class="notice prompt"><span>Sign in to keep locks the same on your phone and Mac.</span><span><button class="link" onClick=${() => setSigning(true)}>Sign in</button><button class="link quiet" onClick=${() => { store.saveAskedToSync(); setAsked(true); }}>Not now</button></span></div>`}
+    ${synced === 'on' && alert === 'off' && !alertAsked && html`<div class="notice prompt"><span>Get an alert before a lock deadline, or when a starter is ruled out.</span><span><button class="link" onClick=${alertsOn}>Turn on</button><button class="link quiet" onClick=${() => { store.saveAskedForAlerts(); setAlertAsked(true); }}>Not now</button></span></div>`}
+    ${alertNote && tab === 'Matchup' && html`<div class="notice" role="status">${alertNote}</div>`}`;
   const startTitle = week.dates[week.today] ? `Who to start for ${dayName(week.dates[week.today])} games` : 'Who to start';
   const foot = html`<p class="small quiet" style="margin-top:20px">${week.league}. <button class="link" onClick=${leave}>Change league</button></p>
-    <p class="small quiet">${synced === 'off' ? html`Locks stay on this device only. <button class="link" onClick=${() => setSigning(true)}>Sign in to sync</button>` : html`Syncing with your other devices. <button class="link" onClick=${() => { cloud.signOut(); setSynced('off'); }}>Sign out</button>`}</p>`;
+    <p class="small quiet">${synced === 'off' ? html`Locks stay on this device only. <button class="link" onClick=${() => setSigning(true)}>Sign in to sync</button>` : html`Syncing with your other devices. <button class="link" onClick=${() => { alerts.turnOff().catch(() => {}).finally(() => { cloud.signOut(); setSynced('off'); alerts.status().then(setAlert); }); }}>Sign out</button>`}</p>
+    ${synced !== 'off' && alert && alert !== 'no' && html`<p class="small quiet">${{ on: html`Alerts are on for this device. <button class="link" onClick=${alertsTest}>Send a test</button><button class="link" onClick=${() => alertAct(alerts.turnOff, () => 'Alerts are off.')}>Turn off</button>`, off: html`Alerts are off for this device. <button class="link" onClick=${alertsOn}>Turn on alerts</button>`,
+      blocked: "Alerts are blocked. Allow notifications for this app in your device's settings.", install: 'For alerts on iPhone, open the app from your Home Screen.' }[alert]}</p>`}
+    ${alertNote && tab !== 'Matchup' && html`<p class="small" role="status">${alertNote}</p>`}`;
   return html`<div class="shell">
     <main class="narrow">${top}
       ${tab === 'Matchup' && html`<${Scoreboard} ...${props}/>${due > 0 && html`<button class="strip" onClick=${() => setTab('Today')}><span><b>${due} lock ${due === 1 ? 'decision' : 'decisions'}</b> due soon</span><b>Review</b></button>`}<${Matchup} ...${props}/>`}
