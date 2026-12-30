@@ -1,0 +1,11 @@
+# Fantasy Basketball Manager
+
+A personal web app for a Sleeper NBA league in Lock-In mode. It shows the week's matchup, says whether to lock or pass on each score, and works out win odds. It reads public Sleeper and ESPN data and never makes moves for you.
+
+- Run it: `npm run serve`, then open http://localhost:4173
+- Tests: `npm test`
+- Check the odds model: `node tools/spread.mjs`, then `node tools/backtest.mjs <league id> <last finished week>`
+
+No build step. `js/engine` holds the rules and simulation, `js/data` reads the sources, `js/ui` draws the screens. Locks are stored on the device.
+
+Typeface: Archivo (SIL Open Font License). UI library: Preact with htm.
