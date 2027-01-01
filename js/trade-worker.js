@@ -5,8 +5,8 @@ import { market, strength, check, find } from './engine/trade.js';
 const STOP = {}, rest = ms => new Promise(r => setTimeout(r, ms));
 let m = null, search = 0, asked = 0; // the league as it stands, the newest search and the newest question
 
-async function work({ kind, id, sign, league, trade, keep, ...rest_ }) {
-  if (kind === 'load') postMessage({ kind: 'loaded', ...await loadOutlook(rest_, part => postMessage({ kind: 'part', part })) });
+async function work({ kind, id, sign, league, trade, keep, ...want }) {
+  if (kind === 'load') postMessage({ kind: 'loaded', ...await loadOutlook(want, part => postMessage({ kind: 'part', part })) });
   if (kind === 'league') { search++; m = market(league); postMessage({ kind: 'teams', sign, points: Object.fromEntries(m.teams.map(t => [t.id, strength(m, t.ids, { n: 300 }).all])) }); }
   if (kind === 'check') {
     asked = id; await rest(30); // when tapping quickly, only the last choice is worked out

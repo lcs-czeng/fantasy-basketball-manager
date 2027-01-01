@@ -108,7 +108,7 @@ function Main({ settings, leave }) {
       ${tab === 'Trade' && html`<${Trade} t=${trade}/>`}
     </main>
     <main class="wide"><div class="left">${top}<${Scoreboard} ...${props}/><${Matchup} ...${props}/></div>
-      <div class="right"><div class="seg swap">${['This week', 'Trade'].map(x => html`<button aria-pressed=${(x === 'Trade') === (tab === 'Trade')} onClick=${() => setTab(x === 'Trade' ? 'Trade' : 'Matchup')}>${x}</button>`)}</div>
+      <div class="right"><div class="seg">${['This week', 'Trade'].map(x => html`<button aria-pressed=${(x === 'Trade') === (tab === 'Trade')} onClick=${() => setTab(x === 'Trade' ? 'Trade' : 'Matchup')}>${x}</button>`)}</div>
       ${tab === 'Trade' ? html`<${Trade} t=${trade} wide/>` : html`<div class="two"><section><h2>Lock decisions</h2><${Decisions} ...${props}/></section><section><h2>${startTitle}</h2><${Starters} ...${props}/></section></div>
       <h2>Your week</h2><${Board} ...${props}/><h2>Injury news</h2><${News} ...${props}/>${foot}`}</div></main>
     <nav class="tabs">${TABS.map(t => html`<button aria-current=${t === tab ? 'page' : undefined} onClick=${() => { setTab(t); scrollTo(0, 0); }}>${t}</button>`)}</nav>
