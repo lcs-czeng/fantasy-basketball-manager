@@ -73,16 +73,13 @@ export function prepare(side, { days, today }) {
   });
   // How many of his players could fill each slot. The hardest one to fill goes first.
   const slots = side.slots.map((name, i) => ({ i, name, width: players.filter(p => (p.ahead.length || p.held) && eligible(name, p.pos)).length }));
+  for (const p of players) p.fits = slots.filter(s => eligible(s.name, p.pos)).sort((a, b) => a.width - b.width || a.i - b.i).map(s => s.i); // hardest to fill first
   const byDay = Array.from({ length: days }, (_, d) => players.flatMap((p, i) => p.ahead.filter(g => g.day === d).map(g => ({ i, g, ...curve(g), k: p.ahead.indexOf(g) }))).sort((a, b) => b.mean * b.p - a.mean * a.p));
   return { slots, players, byDay, days, today };
 }
 
 // The open slot with the fewest other candidates.
-const narrowest = (slots, free, pos) => {
-  let best = -1;
-  for (const s of slots) if (free[s.i] && eligible(s.name, pos) && (best < 0 || s.width < slots[best].width)) best = s.i;
-  return best;
-};
+const narrowest = (free, fits) => { for (const i of fits) if (free[i]) return i; return -1; };
 
 function draws(prep, n, rand) {
   return prep.players.map(p => p.ahead.map(() => {
@@ -96,13 +93,14 @@ function play(prep, luck, n, { force = {}, lean = 0 } = {}) {
   const { slots, players, byDay, days } = prep, totals = new Float64Array(n), m = players.length;
   for (let r = 0; r < n; r++) {
     const free = slots.map(() => true), taken = new Uint8Array(m); let open = slots.length, total = 0;
-    const lock = (i, x, slot) => { const s = slot ?? narrowest(slots, free, players[i].pos); if (s < 0 || !free[s]) return; free[s] = false; taken[i] = 1; open--; total += x; };
+    const lock = (i, x, slot) => { const s = slot ?? narrowest(free, players[i].fits); if (s < 0 || !free[s]) return; free[s] = false; taken[i] = 1; open--; total += x; };
     for (let i = 0; i < m; i++) if (players[i].lock) lock(i, players[i].lock.score, players[i].lock.slot);
     const settle = (list, at) => {
-      list.sort((a, b) => b.x - a.x);
+      list.sort((a, b) => b.x - a.x); let c = -1; // the price only changes when someone is locked
       for (const { i, x } of list) {
         if (!open) return;
-        if (x >= needs(players[i], at, price(players, taken, at, open), lean)) lock(i, x);
+        if (c < 0) c = price(players, taken, at, open);
+        if (x >= needs(players[i], at, c, lean)) { lock(i, x); c = -1; }
       }
     };
     const held = [];
@@ -119,7 +117,7 @@ function play(prep, luck, n, { force = {}, lean = 0 } = {}) {
       const seat = free.slice(), results = [];
       for (const e of byDay[d]) {
         if (taken[e.i]) continue;
-        const s = narrowest(slots, seat, players[e.i].pos); if (s < 0) continue;
+        const s = narrowest(seat, players[e.i].fits); if (s < 0) continue;
         seat[s] = false;
         const l = luck[e.i][e.k];
         results.push({ i: e.i, x: l.u[r] < e.p ? Math.max(0, sample(e.mean, l.z[r], e.sd, e.bias)) : 0 });
@@ -168,4 +166,12 @@ export function table({ me, opp, days, today, n = 4000, seed = 1 }) {
 export function simulate({ force, ...setup }) {
   const t = table(setup);
   return { ...t.run(force), opp: t.opp };
+}
+
+const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+// One team's average total. Each player carries his own luck, so he has the same weeks in two versions of a roster and
+// the difference between them comes from the change itself.
+export function expected(side, { days, n = 600, seed = 1 }) {
+  const a = prepare(side, { days, today: 0 }), luck = a.players.map(p => draws({ players: [p] }, n, rng(hash(p.id) ^ Math.imul(seed, 2654435761)))[0]);
+  return mean(play(a, luck, n));
 }
