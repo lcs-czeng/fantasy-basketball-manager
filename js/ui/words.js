@@ -1,4 +1,5 @@
 // Every sentence that depends on numbers, in one place.
+import { ENOUGH } from '../engine/rules.js';
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const one = n => (Math.round(n * 10) / 10).toFixed(1);
 export const pct = p => p >= .995 ? 'over 99%' : p <= .005 ? 'under 1%' : `${Math.round(p * 100)}%`;
@@ -42,3 +43,34 @@ export function slotReason(s) {
   if (s.tie) return s.steps.length ? `More than one slot gives about the same odds, but ${s.others ? `only ${s.others}` : 'none'} of your other players could fill ${s.name}. Using it keeps the easier slots open.` : 'More than one slot gives about the same odds, so there is no need to move him.';
   return s.cost >= 1 ? `Any other slot would cost you about ${Math.round(s.cost)} ${Math.round(s.cost) === 1 ? 'point' : 'points'}.` : 'It gives you the best odds with the players you have left.';
 }
+
+// Trades.
+export const gain = n => { const x = Math.round(Math.abs(n) * 10) / 10; return `${x ? n > 0 ? '+' : '−' : ''}${x.toFixed(1)}`; };
+export const both = names => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+const stop = text => text.endsWith('.') ? text : `${text}.`; // "Jackson Jr." brings its own
+export const planned = (team, give, get) => `${stop(`Planned with ${team}: ${both(give)} for ${both(get)}`)} Everything here counts it as done.`;
+export const span = weeks => weeks.length === 1 ? `week ${weeks[0].week}` : `weeks ${weeks[0].week} to ${weeks.at(-1).week}`;
+// edge: season-average points the other side gains. Real trades in this league were about 2 apart.
+export const looks = edge => edge >= 2 ? 'Looks good for them' : edge >= -2 ? 'Looks even to them' : edge >= -4 ? 'They may want more' : "They'd probably say no";
+const monthDay = date => new Date(date + 'T12:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+export function condition(p, now = new Date()) {
+  const back = p.note?.back, due = p.status && /^\d{4}-\d\d-\d\d$/.test(back) && Date.parse(back) > now ? `maybe back ${monthDay(back).replace(' ', '\u00a0')}` : '';
+  const gap = p.filled ? `No numbers from Sleeper for ${p.filled === 1 ? '1 week' : `${p.filled} weeks`} yet, so the app fills ${p.filled === 1 ? 'it' : 'them'} in` : '', text = [p.status, due, p.left ? '' : 'no games projected'].filter(Boolean).join(', ');
+  return [text && text[0].toUpperCase() + text.slice(1), gap].filter(Boolean).join('. ');
+}
+// What else happens to the two rosters. name: id -> name.
+export function afterwards(t, name) {
+  const out = [], helps = ids => `${both(ids.map(name))} ${ids.length > 1 ? 'help' : 'helps'} you least`;
+  if (t.drop.length) out.push(`You'd also have to drop ${t.drop.length > 1 ? `${t.drop.length} players` : 'someone'}. ${helps(t.drop)}.`);
+  if (t.open && t.give.length > t.get.length) out.push(t.pickup ? `You'd have an open roster spot. The best free agent for it is ${name(t.pickup.id)}, about ${gain(t.pickup.gain)} a week more.` : "You'd have an open roster spot, but no free agent would add much.");
+  if (t.theirDrop.length) out.push(stop(`They'd also have to drop ${t.theirDrop.length > 1 ? `${t.theirDrop.length} players` : 'someone'}, likely ${both(t.theirDrop.map(name))}`));
+  return out;
+}
+const progress = (what, done, of) => of ? `${what}, ${done} of ${of}` : what;
+export const reading = (done, of) => progress('Reading the coming weeks', done, of);
+export const checking = (done, of) => progress('Checking trades', done, of);
+export const leftOut = (n, of) => `${n} of the ${of} weeks left couldn't be read, so these numbers leave ${n === 1 ? 'it' : 'them'} out.`;
+export const average = p => p.gp >= ENOUGH ? one(p.avg) : '–';
+export const form = p => `avg ${average(p)}, proj ${p.proj ? one(p.proj) : '–'}`;
+export const steady = n => `${gain(n)} if averages hold.`;
+export const theirSide = n => +one(n) === 0 ? 'By projection it changes nothing for them.' : n < 0 ? `By projection it costs them ${one(-n)} a week.` : `By projection it adds ${one(n)} a week for them.`;

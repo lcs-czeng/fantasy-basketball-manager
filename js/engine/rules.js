@@ -27,3 +27,5 @@ export function bestLineup(players, slots) {
   for (const p of [...players].sort((a, b) => b.value - a.value)) place(p, new Set());
   return new Map([...at].map(([i, p]) => [i, p.id]));
 }
+
+export const ENOUGH = 5; // games before a season average means something

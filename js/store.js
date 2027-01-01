@@ -17,6 +17,10 @@ export const store = {
   saveRaw: (s, r) => write('raw', { ...r, leagueId: s.leagueId }),
   expected: s => read(`expected:${s.leagueId}:${s.season}`, {}),
   saveExpected: (s, v) => write(`expected:${s.leagueId}:${s.season}`, v),
+  outlook: s => read(`outlook:${s.leagueId}:${s.season}`, { weeks: {}, people: {}, averages: {}, at: null }),
+  saveOutlook: (s, v) => write(`outlook:${s.leagueId}:${s.season}`, v),
+  trade: s => read(`trade:${s.leagueId}:${s.season}`, { keep: [], plan: [], draft: null, found: null }),
+  saveTrade: (s, v) => write(`trade:${s.leagueId}:${s.season}`, v),
 };
 
 // Changes return a new object, so undo is putting the old one back.

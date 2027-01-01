@@ -4,9 +4,9 @@
 // games. Gains use projections, which have predicted this season better. Other managers mostly trade on averages, so that
 // decides what looks fair to them.
 import { prepare, expected } from './sim.js';
+import { ENOUGH } from './rules.js';
 
 const PLAYS = .85;  // healthy players have played about 85% of their team's games over the next six weeks
-const ENOUGH = 5;   // games before a season average means something
 const P = 61;       // slot prices 0 to 60, as in sim.js
 const SHORT = 1;    // an offer may look this much short to them: real trades in this league were about 2 apart
 

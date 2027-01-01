@@ -7,8 +7,10 @@ import { findLeagues, loadRaw } from './data/load.js';
 import { buildWeek } from './data/week.js';
 import { Scoreboard, Matchup, Decisions, Starters, Board, News, Sheet, Setup, SignIn, isDue } from './ui/screens.js';
 import { age, one, dayName } from './ui/words.js';
+import { useTrade } from './trade.js';
+import { Trade } from './ui/trade.js';
 
-const TABS = ['Matchup', 'Today', 'Week', 'News'];
+const TABS = ['Matchup', 'Today', 'Week', 'News', 'Trade'];
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 
 function Main({ settings, leave }) {
@@ -65,7 +67,7 @@ function Main({ settings, leave }) {
     };
   });
   const week = useMemo(() => raw && buildWeek({ ...raw, expected }, entered, raw), [raw, entered, expected, tick]);
-  const sent = useRef('');
+  const trade = useTrade(raw, settings, tab === 'Trade'), sent = useRef('');
   useEffect(() => { const same = JSON.stringify(week); if (week?.opp && same !== sent.current && (measured || Object.keys(expected).length)) { sent.current = same; worker.postMessage({ kind: 'advise', id: ++job.current, week }); } }, [week, measured]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
 
@@ -103,10 +105,12 @@ function Main({ settings, leave }) {
       ${tab === 'Today' && html`<h2>Lock decisions</h2><${Decisions} ...${props}/><h2>${startTitle}</h2><${Starters} ...${props}/>`}
       ${tab === 'Week' && html`<h2>Your week</h2><${Board} ...${props}/>`}
       ${tab === 'News' && html`<h2>Injury news</h2><${News} ...${props}/>${foot}`}
+      ${tab === 'Trade' && html`<${Trade} t=${trade}/>`}
     </main>
     <main class="wide"><div class="left">${top}<${Scoreboard} ...${props}/><${Matchup} ...${props}/></div>
-      <div class="right"><div class="two"><section><h2>Lock decisions</h2><${Decisions} ...${props}/></section><section><h2>${startTitle}</h2><${Starters} ...${props}/></section></div>
-      <h2>Your week</h2><${Board} ...${props}/><h2>Injury news</h2><${News} ...${props}/>${foot}</div></main>
+      <div class="right"><div class="seg swap">${['This week', 'Trade'].map(x => html`<button aria-pressed=${(x === 'Trade') === (tab === 'Trade')} onClick=${() => setTab(x === 'Trade' ? 'Trade' : 'Matchup')}>${x}</button>`)}</div>
+      ${tab === 'Trade' ? html`<${Trade} t=${trade} wide/>` : html`<div class="two"><section><h2>Lock decisions</h2><${Decisions} ...${props}/></section><section><h2>${startTitle}</h2><${Starters} ...${props}/></section></div>
+      <h2>Your week</h2><${Board} ...${props}/><h2>Injury news</h2><${News} ...${props}/>${foot}`}</div></main>
     <nav class="tabs">${TABS.map(t => html`<button aria-current=${t === tab ? 'page' : undefined} onClick=${() => { setTab(t); scrollTo(0, 0); }}>${t}</button>`)}</nav>
     ${who && html`<${Sheet} key=${who} ...${props} id=${who} act=${act} close=${() => setWho(null)}/>`}
     ${signing && html`<${SignIn} signIn=${cloud.signIn} done=${() => { setSigning(false); sync(); }} close=${() => setSigning(false)}/>`}

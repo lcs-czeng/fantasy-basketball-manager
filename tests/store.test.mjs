@@ -17,3 +17,8 @@ test('saved lineups stop updating once a game starts', () => {
   let e = edit.lineup({}, [{ game_id: 'g', status: 'pre_game' }], ['a'], '1'); e = edit.lineup(e, [{ game_id: 'g', status: 'in_game' }], ['z'], '2');
   assert.deepEqual(e.lineups.g.ids, ['a']);
 });
+test('the trade tab starts empty and keeps what it is given, per league', () => {
+  const s = { leagueId: 'T', season: '2026' }; assert.deepEqual(store.outlook(s), { weeks: {}, people: {}, averages: {}, at: null }); assert.deepEqual(store.trade(s), { keep: [], plan: [], draft: null, found: null });
+  store.saveTrade(s, { keep: ['a'], plan: [], draft: null, found: { sign: 'x', ideas: [] } }); store.saveOutlook(s, { weeks: { 12: { at: 'now' } }, people: {}, averages: {}, at: 'now' });
+  assert.deepEqual(store.trade(s).keep, ['a']); assert.equal(store.outlook(s).weeks[12].at, 'now'); assert.deepEqual(store.trade({ ...s, leagueId: 'U' }).keep, []); assert.deepEqual(store.outlook({ ...s, season: '2027' }).weeks, {});
+});
