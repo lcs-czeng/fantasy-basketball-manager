@@ -4,22 +4,28 @@
 // games. Gains use projections, which have predicted this season better. Other managers mostly trade on averages, so that
 // decides what looks fair to them.
 import { prepare, expected } from './sim.js';
-import { ENOUGH } from './rules.js';
+import { ENOUGH, isOut } from './rules.js';
 
 const PLAYS = .85;  // healthy players have played about 85% of their team's games over the next six weeks
 const P = 61;       // slot prices 0 to 60, as in sim.js
 const SHORT = 1;    // an offer may look this much short to them: real trades in this league were about 2 apart
+const WORTH = 2;    // what a player has to look like to them before adding him says anything
 
 const mean = a => a.length ? a.reduce((t, x) => t + x, 0) / a.length : 0;
 const team = (m, id) => m.teams.find(t => t.id === id);
-const known = p => p.gp >= ENOUGH ? p.avg : p.proj;
+export const known = p => p.gp >= ENOUGH ? p.avg : p.proj; // what other managers see
 const inWeek = (m, id, view, k) => ({ id, pos: m.players[id].pos, slot: -1, lock: null, held: null,
   games: (m.weeks[k].games[id] || []).filter(g => g[1] > 1).map(([day, points], i) => ({ id: `${k}.${i}`, day, state: 'next', mean: view === 'avg' ? known(m.players[id]) : points, p: PLAYS })) });
 
-// Gets a league ready for the questions below. level: what a good free agent averages.
+// What a good free agent averages.
+export function level(league) {
+  const averages = league.free.map(id => league.players[id]).filter(p => p.gp >= ENOUGH).map(p => p.avg).sort((a, b) => b - a).slice(0, 5);
+  return averages.length ? averages[averages.length >> 1] : 0;
+}
+
+// Gets a league ready for the questions below.
 export function market(league) {
-  const m = { ...league, curves: {}, done: new Map() }, averages = league.free.map(id => league.players[id]).filter(p => p.gp >= ENOUGH).map(p => p.avg).sort((a, b) => b - a).slice(0, 5);
-  m.level = averages.length ? averages[averages.length >> 1] : 0;
+  const m = { ...league, level: level(league), curves: {}, done: new Map() };
   for (const view of ['proj', 'avg']) {
     const c = m.curves[view] = Object.fromEntries(Object.keys(m.players).map(id => [id, new Float64Array(m.weeks.length * P)]));
     m.weeks.forEach((w, k) => { for (const p of prepare({ slots: [], players: Object.keys(m.players).map(id => inWeek(m, id, view, k)) }, { days: w.days, today: 0 }).players) c[p.id].set(p.out[0].worth, k * P); });
@@ -62,7 +68,7 @@ export function settle(m, teamId, out, inn, keep = new Set()) {
 }
 
 // How a trade looks to the side giving `given` for `got`: season averages above a free agent's, less for a long injury.
-const look = (m, id) => { const p = m.players[id]; return p.share * Math.max(0, known(p) - m.level); };
+export const look = (m, id) => { const p = m.players[id]; return p.share * Math.max(0, known(p) - m.level); };
 export const edge = (m, given, got) => Math.round(10 * (got.reduce((t, id) => t + look(m, id), 0) - given.reduce((t, id) => t + look(m, id), 0))) / 10;
 
 // The free agent who would help most in an open spot.
@@ -82,7 +88,7 @@ export function check(m, { team: id, give, get }, { n = 600, keep = [], spot = t
 
 const groups = ids => [...ids.map(id => [id]), ...ids.flatMap((a, i) => ids.slice(i + 1).map(b => [a, b]))];
 const shape = t => `${t.team}|${t.give.length}-${t.get.length}`, EACH = .4; // points a week that one more player in the deal has to add
-const CLOSE = .3; // points a week the engine can't tell apart
+export const CLOSE = .3; // points a week the engine can't tell apart
 // The best few per key, in order.
 const top = (list, key, most) => { const n = new Map(); return list.filter(t => { const k = key(t), c = n.get(k) || 0; n.set(k, c + 1); return c < most; }); };
 
@@ -112,4 +118,16 @@ export async function find(m, { keep = [], limit = 12, perTeam = 3, least = 1, n
   const firm = list.filter(t => sure(t) >= least), [safest] = firm.filter(t => sure(t) > Math.max(...firm.map(sure)) - CLOSE).sort(by(gainOf)), picked = top(list, t => t.team, perTeam).slice(0, limit);
   if (safest) { safest.safest = true; if (!picked.includes(safest)) picked.push(safest); }
   return picked.sort(by(gainOf));
+}
+
+// Other offers for the same players, for when the first is turned down: someone to add, or someone else in place of each player he
+// offered. Each looks fair to them, leaves out anyone hurt and still adds a point a week. The estimate picks three, the engine one.
+export function backups(m, { team: id, give, get }, { keep = [], n = 600, least = 1 } = {}) {
+  const me = team(m, m.me), held = new Set(keep), s = sum(m, me.ids), rest = me.ids.filter(x => !give.includes(x) && !held.has(x) && !isOut(m.players[x])), fair = Math.max(-SHORT, edge(m, get, give) - SHORT);
+  const best = list => {
+    const [pick] = list.filter(t => edge(m, get, t.give) >= fair).map(t => ({ ...t, v: estimate(m, s, t.give, get).value })).sort((a, b) => b.v - a.v).slice(0, 3).map(t => ({ ...t, v: strength(m, settle(m, m.me, t.give, get, held).ids, { n: 100 }).all })).sort((a, b) => b.v - a.v);
+    const r = pick && check(m, { team: id, give: pick.give, get }, { n, keep, spot: false }); return r?.gain >= least ? [{ ...r, kind: pick.kind, player: pick.player, out: pick.out }] : [];
+  };
+  return [...best(rest.filter(x => look(m, x) >= WORTH).map(x => ({ kind: 'more', player: x, give: [...give, x] }))),
+    ...give.flatMap(out => best(rest.map(x => ({ kind: 'instead', out, player: x, give: give.map(y => y === out ? x : y) })))).sort((a, b) => b.gain - a.gain)];
 }

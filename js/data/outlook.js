@@ -1,9 +1,9 @@
-// The rest of the season: every team's players and what each is projected to score in the coming weeks.
+// The rest of the season: every team's players and what each is projected to score in the coming weeks. Also the trades made so far.
 import { get } from './load.js';
 import { plain, standing, teamName } from './week.js';
 import { score, isStartingSlot } from '../engine/rules.js';
 
-const API = 'https://api.sleeper.com', FRESH = 12 * 3600e3; // the long-range projections change every few days, next week's daily
+const API = 'https://api.sleeper.com', V1 = 'https://api.sleeper.app/v1', FRESH = 12 * 3600e3; // the long-range projections change every few days, next week's daily
 const mean = a => a.length ? a.reduce((t, x) => t + x, 0) / a.length : 0, tenth = x => Math.round(x * 10) / 10;
 
 // A trade made now counts from next week, because the league reviews it first. Sleeper's round types: 0 one week each, 1 a two-week final, 2 two weeks each.
@@ -28,17 +28,21 @@ export function trimWeek(rows, scoring) {
 const people = rows => Object.fromEntries(rows.map(({ player_id, player = {}, team }) => [player_id, [player.first_name || '', player.last_name || '', player.fantasy_positions || [], ('team' in player ? player.team : team) || '', player.injury_status || null]]));
 const twice = async url => { try { return await get(url, 45e3); } catch { return get(url, 60e3); } };
 
-// What is kept on the device: { weeks, people, averages, at }. ages: week (or 'averages') -> when it was read.
-export const ages = o => ({ ...Object.fromEntries(Object.entries(o.weeks).map(([w, v]) => [w, v.at])), averages: o.at });
-export const due = (known, weeks, now = Date.now()) => ['averages', ...weeks].filter(k => !(now - Date.parse(known[k]) < FRESH));
+// Who got whom in each trade. adds and drops: player id -> the roster he went to, or left.
+const trimTrades = rows => rows.filter(x => x.type === 'trade' && x.status === 'complete').sort((a, b) => a.created - b.created)
+  .map(x => ({ at: x.created, adds: x.adds || {}, drops: x.drops || {}, extra: !!(x.draft_picks?.length || x.waiver_budget?.length) }));
+
+// What is kept on the device: { weeks, people, averages, at, trades, tradesAt }. ages: week (or 'averages', 'trades') -> when it was read.
+export const ages = o => ({ ...Object.fromEntries(Object.entries(o.weeks).map(([w, v]) => [w, v.at])), averages: o.at, trades: o.tradesAt });
+export const due = (known, weeks, now = Date.now()) => ['averages', 'trades', ...weeks].filter(k => !(now - Date.parse(known[k]) < FRESH));
 export function add(o, part, weeks) {
   const all = part.week ? { ...o.weeks, [part.week]: part.value } : o.weeks;
-  return { weeks: Object.fromEntries(Object.entries(all).filter(([w]) => weeks.includes(+w))), people: { ...o.people, ...part.people }, averages: part.averages || o.averages, at: part.averages ? part.at : o.at };
+  return { weeks: Object.fromEntries(Object.entries(all).filter(([w]) => weeks.includes(+w))), people: { ...o.people, ...part.people }, averages: part.averages || o.averages, at: part.averages ? part.at : o.at, trades: part.trades || o.trades, tradesAt: part.trades ? part.at : o.tradesAt };
 }
 
 // Downloads what is missing or old, a few at a time, and hands over each part as it arrives.
-export async function loadOutlook({ season, weeks, scoring, known = {} }, onPart, now = Date.now()) {
-  const at = new Date(now).toISOString(), want = due(known, weeks, now), todo = want.filter(k => k !== 'averages'), failed = [];
+export async function loadOutlook({ season, weeks, scoring, leagueId, week, known = {} }, onPart, now = Date.now()) {
+  const at = new Date(now).toISOString(), want = due(known, weeks, now), todo = weeks.filter(w => want.includes(w)), failed = [];
   const reader = async () => {
     for (let w; (w = todo.shift()) != null;) try {
       const rows = await twice(`${API}/projections/nba/${season}/${w}?season_type=regular`), value = trimWeek(rows, scoring);
@@ -51,7 +55,13 @@ export async function loadOutlook({ season, weeks, scoring, known = {} }, onPart
       onPart({ at, averages: Object.fromEntries(rows.map(r => [r.player_id, [tenth(score(r.stats, scoring) / r.stats.gp), r.stats.gp]])), people: people(rows) });
     } catch { failed.push('averages'); }
   };
-  await Promise.all([averages(), reader(), reader(), reader(), reader()]);
+  const trades = async () => {
+    if (leagueId && want.includes('trades')) try {
+      const rows = await Promise.all(Array.from({ length: week }, (_, i) => twice(`${V1}/league/${leagueId}/transactions/${i + 1}`)));
+      onPart({ at, trades: trimTrades(rows.flatMap(x => x || [])) });
+    } catch { failed.push('trades'); }
+  };
+  await Promise.all([averages(), trades(), reader(), reader(), reader(), reader()]);
   return { failed: failed.sort() };
 }
 
@@ -71,7 +81,8 @@ export function buildLeague(raw, outlook, plan = []) {
     if (plays.length) { const level = tenth(mean(plays)); filled[id] = gaps.length; for (const w of gaps) w.games[id] = outlook.weeks[w.week].teams[outlook.people[id][3]].map(day => [day, level]); }
   }
   const teams = raw.rosters.map(r => { const u = raw.users.find(x => x.user_id === r.owner_id), s = r.settings || {};
-    return { id: r.roster_id, name: teamName(u, r.roster_id), manager: u?.display_name || '', record: `${s.wins ?? 0}-${s.losses ?? 0}`, ids: [...r.players || []], reserve: [...r.reserve || []] }; });
+    return { id: r.roster_id, name: teamName(u, r.roster_id), manager: u?.display_name || '', record: `${s.wins ?? 0}-${s.losses ?? 0}`, won: (s.wins || 0) + (s.ties || 0) / 2, points: (s.fpts || 0) + (s.fpts_decimal || 0) / 100, ids: [...r.players || []], reserve: [...r.reserve || []] }; });
+  [...teams].sort((a, b) => b.won - a.won || b.points - a.points).forEach((t, i) => { t.place = i + 1; });
   const me = teams.find(t => t.id === raw.rosterId), kept = [];
   for (const p of plan) {
     const them = teams.find(t => t.id === p.team); if (!them || !p.give.every(id => me.ids.includes(id)) || !p.get.every(id => them.ids.includes(id))) continue;
@@ -84,8 +95,8 @@ export function buildLeague(raw, outlook, plan = []) {
     const games = weeks.flatMap(w => w.games[id] || []), plays = games.filter(g => g[1] > 1), note = raw.notes?.[plain(`${first} ${last}`)] || null;
     return { id, name: last || `Player ${id}`, full: `${first} ${last}`.trim() || `Player ${id}`, pos, team, status: standing(note, status, null), note, avg, gp, proj: tenth(mean(plays.map(g => g[1]))), filled: filled[id] || 0, left: plays.length, share: games.length ? plays.length / games.length : 0 };
   };
-  const owned = new Set(teams.flatMap(t => t.ids)), players = Object.fromEntries([...owned].map(id => [id, player(id)]));
+  const owned = new Set(teams.flatMap(t => t.ids)), trades = outlook.trades || null, traded = (trades || []).flatMap(t => Object.keys({ ...t.adds, ...t.drops })), players = Object.fromEntries([...new Set([...owned, ...traded])].map(id => [id, player(id)]));
   const free = [...new Set(weeks.flatMap(w => Object.keys(w.games)))].filter(id => !owned.has(id)).map(player).filter(p => p.left).sort((a, b) => b.proj * b.share - a.proj * a.share).slice(0, 30);
   for (const p of free) players[p.id] = p;
-  return { me: raw.rosterId, slots: raw.league.roster_positions.filter(isStartingSlot), limit: positions.length, weeks, playoffs, deadline, closed, missing: want.filter(w => !outlook.weeks[w]).length, teams, players, free: free.map(p => p.id), plan: kept, stale: plan.length - kept.length };
+  return { me: raw.rosterId, slots: raw.league.roster_positions.filter(isStartingSlot), limit: positions.length, weeks, next: raw.week + 1, playoffs, cut: raw.league.trade?.teams || null, trades, deadline, closed, missing: want.filter(w => !outlook.weeks[w]).length, teams, players, free: free.map(p => p.id), plan: kept, stale: plan.length - kept.length };
 }

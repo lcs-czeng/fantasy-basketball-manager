@@ -29,3 +29,6 @@ export function bestLineup(players, slots) {
 }
 
 export const ENOUGH = 5; // games before a season average means something
+export const isOut = p => /^(out|ir|dnr|doubt)/i.test(p.status || '');
+// The return date ESPN gives for a hurt player, unless it has passed.
+export const dueBack = (p, now) => /^\d{4}-\d\d-\d\d$/.test(p.note?.back) && Date.parse(p.note.back) > now ? p.note.back : null;

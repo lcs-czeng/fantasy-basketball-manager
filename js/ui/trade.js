@@ -1,4 +1,5 @@
 import { html, useEffect, useState } from '../../vendor/preact-htm.js';
+import { Pitch } from './pitch.js';
 import { one, gain, both, span, looks, condition, afterwards, reading, checking, leftOut, form, average, steady, theirSide, planned, age } from './words.js';
 
 const useMedia = q => { const [on, set] = useState(() => matchMedia(q).matches); useEffect(() => { const m = matchMedia(q), f = () => set(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []); return on; };
@@ -7,7 +8,13 @@ const teamOf = (g, id) => g.teams.find(t => t.id === id);
 const byProjection = (g, ids) => [...ids].sort((a, b) => (g.players[b].left > 0) - (g.players[a].left > 0) || g.players[b].proj - g.players[a].proj || g.players[b].avg - g.players[a].avg);
 
 const Progress = ({ text, done, of }) => html`<div class="progress" role="status"><span class="small">${text}</span><div class="odds"><i style=${`width:${of ? Math.round(100 * done / of) : 0}%`}></i></div></div>`;
-const Planned = ({ t }) => t.league.plan.map((p, i) => html`<div class="notice prompt" key=${i}><span>${planned(teamOf(t.league, p.team).name, ...[p.give, p.get].map(ids => ids.map(id => t.league.players[id].name)))}</span><button class="link" onClick=${() => t.unplan(i)}>Remove</button></div>`);
+
+function Planned({ t, build }) {
+  const [open, pitch] = useState(null);
+  return html`${t.league.plan.map((p, i) => html`<div class="notice prompt" key=${i}><span>${planned(teamOf(t.league, p.team).name, ...[p.give, p.get].map(ids => ids.map(id => t.league.players[id].name)))}</span>
+      <span><button class="link" onClick=${() => pitch({ trade: p, league: t.without(p), choose: x => { t.open(x, p); build(); } })}>How to pitch it</button><button class="link" onClick=${() => t.unplan(i)}>Remove</button></span></div>`)}
+    ${open && html`<${Pitch} t=${t} ...${open} planned close=${() => pitch(null)}/>`}`;
+}
 
 function Idea({ g, idea, open }) {
   const side = (title, ids) => html`<span><span class="small quiet">${title}</span>${ids.map(id => { const p = g.players[id], note = condition(p); return html`<span class="who"><b>${p.name}</b><span class="small quiet">${form(p)}</span>${note && html`<span class="small">${note}</span>`}</span>`; })}</span>`;
@@ -40,7 +47,7 @@ function Teams({ t, build }) {
 }
 
 function Build({ t, wide }) {
-  const [more, setMore] = useState(!!wide);
+  const [more, setMore] = useState(!!wide), [pitching, pitch] = useState(null);
   const { league: g, draft, result: r, points } = t, me = teamOf(g, g.me), them = teamOf(g, draft.team), others = g.teams.filter(x => x !== me).sort((a, b) => a.name.localeCompare(b.name)), any = draft.give.length + draft.get.length > 0, full = draft.give.length > 0 && draft.get.length > 0;
   const column = (team, title, chosen) => html`<div><h3>${title}</h3><ul class="picks">${byProjection(g, team.ids).map(id => { const p = g.players[id], on = chosen.includes(id);
     return html`<li key=${id}><button class=${`cell two-line ${on ? 'lock' : ''}`} aria-pressed=${on} onClick=${() => t.pick(team.id, id)}><span class="n"><span class=${p.name.length > 10 ? 'long' : ''}>${p.name}</span><small>${p.status && !/^(day|prob|ques|gtd|dtd)/i.test(p.status) ? `${p.status}, ` : ''}avg ${average(p)}</small></span><span class="num">${p.proj ? one(p.proj) : '–'}</span></button></li>`; })}</ul></div>`;
@@ -49,11 +56,12 @@ function Build({ t, wide }) {
     <p class="small quiet">Tap players on both sides. The big number is his projected points a game.</p>
     <div class="columns">${column(me, 'You give', draft.give)}${column(them, 'You get', draft.get)}</div>
     <div class=${`verdict ${r ? 'done' : ''}`} role="status">${!full ? html`<p class="small">${any ? `Now pick who you'd ${draft.give.length ? 'get' : 'give'}.` : 'Pick players on both sides to see what the trade does to your score.'}</p>` : !r ? html`<p><b>Working it out</b></p>` : html`
-      <p class="lead"><span class="small">${names(g, draft.give)} for ${names(g, draft.get)}</span><button class="link" onClick=${t.clear}>Clear</button></p>
+      <p class="lead"><span class="small">${names(g, draft.give)} for ${names(g, draft.get)}</span><span class="links"><button class="link" aria-expanded=${more} onClick=${() => setMore(!more)}>${more ? 'Less' : 'Details'}</button><button class="link" onClick=${t.clear}>Clear</button></span></p>
       <p><span class="num">${gain(r.gain)}</span> a week for you</p>
       <p class="small">${looks(r.edge)}. ${steady(r.steady)}</p>
       ${more && html`<p class="small">${gain(r.playoffs)} a week in the playoffs. ${theirSide(r.theirs)}</p>${afterwards(r, id => g.players[id].name).map(x => html`<p class="small">${x}</p>`)}`}
-      <div class="btns"><button class="b go" onClick=${t.plan}>Plan this trade</button><button class="b" aria-expanded=${more} onClick=${() => setMore(!more)}>${more ? 'Less' : 'Details'}</button></div>`}</div></section>`;
+      <div class="btns"><button class="b go" onClick=${() => pitch({ trade: r, league: g, r })}>How to pitch it</button><button class="b" onClick=${t.plan}>Plan this trade</button></div>`}</div>
+    ${pitching && html`<${Pitch} t=${t} ...${pitching} choose=${t.open} close=${() => pitch(null)}/>`}</section>`;
 }
 
 export function Trade({ t, wide }) {
@@ -68,7 +76,7 @@ export function Trade({ t, wide }) {
     ${t.left.deadline === t.week && html`<div class="notice">This is the last week you can trade.</div>`}
     ${g.missing > 0 && !t.read && html`<div class="notice prompt"><span>${leftOut(g.missing, g.missing + g.weeks.length)}</span><button class="link" onClick=${t.retry}>Try again</button></div>`}
     ${t.gone && html`<div class="notice">A planned trade went through or no longer fits the rosters, so it's off your list.</div>`}
-    <${Planned} t=${t}/>
+    <${Planned} t=${t} build=${() => go('Build')}/>
     ${room ? html`<div class="two"><div>${choose}${shown[part]}</div>${shown.Build}</div>` : shown[part]}
     <p class="small quiet" style="margin-top:14px">${t.read ? `${reading(t.read.done, t.read.of)}.` : `Projections read ${age(Object.values(t.outlook.weeks).map(w => w.at).sort()[0])}.`}</p>`;
 }

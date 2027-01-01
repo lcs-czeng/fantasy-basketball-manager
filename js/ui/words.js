@@ -1,5 +1,5 @@
 // Every sentence that depends on numbers, in one place.
-import { ENOUGH } from '../engine/rules.js';
+import { ENOUGH, dueBack } from '../engine/rules.js';
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const one = n => (Math.round(n * 10) / 10).toFixed(1);
 export const pct = p => p >= .995 ? 'over 99%' : p <= .005 ? 'under 1%' : `${Math.round(p * 100)}%`;
@@ -54,7 +54,7 @@ export const span = weeks => weeks.length === 1 ? `week ${weeks[0].week}` : `wee
 export const looks = edge => edge >= 2 ? 'Looks good for them' : edge >= -2 ? 'Looks even to them' : edge >= -4 ? 'They may want more' : "They'd probably say no";
 const monthDay = date => new Date(date + 'T12:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 export function condition(p, now = new Date()) {
-  const back = p.note?.back, due = p.status && /^\d{4}-\d\d-\d\d$/.test(back) && Date.parse(back) > now ? `maybe back ${monthDay(back).replace(' ', '\u00a0')}` : '';
+  const back = dueBack(p, now), due = p.status && back ? `maybe back ${monthDay(back).replace(' ', '\u00a0')}` : '';
   const gap = p.filled ? `No numbers from Sleeper for ${p.filled === 1 ? '1 week' : `${p.filled} weeks`} yet, so the app fills ${p.filled === 1 ? 'it' : 'them'} in` : '', text = [p.status, due, p.left ? '' : 'no games projected'].filter(Boolean).join(', ');
   return [text && text[0].toUpperCase() + text.slice(1), gap].filter(Boolean).join('. ');
 }
@@ -74,3 +74,47 @@ export const average = p => p.gp >= ENOUGH ? one(p.avg) : '–';
 export const form = p => `avg ${average(p)}, proj ${p.proj ? one(p.proj) : '–'}`;
 export const steady = n => `${gain(n)} if averages hold.`;
 export const theirSide = n => +one(n) === 0 ? 'By projection it changes nothing for them.' : n < 0 ? `By projection it costs them ${one(-n)} a week.` : `By projection it adds ${one(n)} a week for them.`;
+
+// How to pitch a trade. f: the facts from engine/pitch.js, r: what the trade does, who: id -> player.
+const last = (ids, who) => both(ids.map(id => who(id).name)), are = ids => ids.length > 1 ? 'are' : 'is', maybe = date => date ? `, maybe ${monthDay(date).replace(' ', '\u00a0')}` : '';
+const ordinal = n => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+
+export function message(f, r, who) {
+  const full = ids => both(ids.map(id => who(id).full)), n = r.give.length, start = !f.starts.length ? '' : f.starts.length < n ? `${last(f.starts, who)} would start for you` : `${n > 2 ? "they'd all" : n > 1 ? "they'd both" : "he'd"} start for you`;
+  const why = [f.deep && "I've got more depth than I can start", start].filter(Boolean).join(', and '), ask = f.deals?.n === 0 ? `are you open to a trade? I'd like ${full(r.get)}, and` : `would you move ${full(r.get)}?`;
+  return [`Hey, ${ask} ${stop(`I'd give you ${full(r.give)}`)}`, why && `${why[0].toUpperCase()}${why.slice(1)}.`, "If that's not it, who do you like on my team?"].filter(Boolean).join(' ');
+}
+// The best moment for the offer. Empty when nobody is hurt, because then any time will do.
+export function timing(f, who) {
+  const mine = `${last(f.wait, who)} ${are(f.wait)}`, theirs = last(f.before, who), him = f.before.length > 1 ? 'them' : 'him', hard = 'Hurt players are a harder sell';
+  if (!f.wait.length) return f.before.length ? `Before ${theirs} ${are(f.before)} back${maybe(f.returns)}. Good news on ${him} raises the price.` : '';
+  if (!f.before.length) return `After ${mine} back${maybe(f.until)}. ${hard}.`;
+  if (f.until && f.returns && f.until >= f.returns) return `Now. ${theirs} may be back as soon as ${mine}, and good news on ${him} raises the price.`;
+  return `After ${mine} back${f.until ? `${maybe(f.until)},` : ''} and before ${theirs} ${are(f.before)}${maybe(f.returns)}. ${hard}, and good news on ${theirs} raises the price.`;
+}
+export function inFavour(f, r, who) {
+  const out = [], n = r.give.length, over = f.over.length ? `, ahead of ${both(f.over.map(id => who(id).gp >= ENOUGH ? `${who(id).name} (${one(who(id).avg)})` : who(id).name))}` : '', from = list => both(list.map(([id, k]) => `${k || 'none'} from ${who(id).name}`));
+  if (f.starts.length) out.push(f.starts.length < n ? `Lead with ${last(f.starts, who)}, who'd start for them by season average${over}.` : `${last(f.starts, who)} would ${n > 2 ? 'all ' : n > 1 ? 'both ' : ''}start for them by season average${over}.`);
+  if (r.theirs >= 1) out.push(`By projection it helps them too, by about ${one(r.theirs)} a week.`);
+  if (r.edge >= 2) out.push("By season average they come out ahead, so don't add anyone yet.");
+  if (f.paid && !f.paid.more) out.push(`${stop(`They only gave up ${last(f.paid.gave, who)} to get ${last(f.paid.got, who)}`)} You're offering more.`);
+  if (f.deals?.n > 2) out.push(`They've made ${f.deals.n} trades${f.deals.most ? ', the most in the league' : ' this season'}, so they're open to deals.`);
+  if (f.games) out.push(stop(`They'd get more games next week: ${from(f.games.give)}, against ${from(f.games.get)}`));
+  return out.slice(0, 3);
+}
+export function watchOut(f, r, who) {
+  const out = [], n = r.give.length, no = why => `Expect a first no. ${stop(why)}`, drop = r.theirDrop;
+  if (r.gain <= -1) out.push(`This costs you about ${one(-r.gain)} a week, so change it before you send it.`);
+  if (r.edge < -2) out.push(no('By season average they come out behind'));
+  else if (f.paid?.more) out.push(no(`They gave up ${last(f.paid.gave, who)} to get ${last(f.paid.got, who)}`));
+  else if (!f.starts.length) out.push(no(`${n > 2 ? 'None of your players would' : n > 1 ? 'Neither player would' : "He wouldn't"} start for them by season average`));
+  else if (f.deals?.n === 0) out.push("Give it time. They haven't made a trade this season.");
+  if (f.admit.length) out.push(`Say up front that ${last(f.admit, who)} ${are(f.admit)} hurt. They'll see it anyway.`);
+  if (drop.length) out.push(`${stop(`They'd have to drop ${drop.length > 1 ? `${drop.length} players` : 'someone'}, likely ${last(drop, who)}`)} If that's the problem, offer to take ${drop.length > 1 ? 'them' : 'him'} in the deal.`);
+  if (r.theirs <= -1) out.push(`Don't bring up projections. By those, this costs them about ${one(-r.theirs)} a week.${r.edge < -2 ? '' : ' If they come up, stick to season averages.'}`);
+  if (f.close) out.push(`Don't bring up the standings. You're ${ordinal(f.close.me)}, they're ${ordinal(f.close.them)} and only ${f.close.cut} make the playoffs.`);
+  return out.slice(0, 4);
+}
+// When to use another offer, and what it is. 'next' is the best trade with someone else.
+export const backup = (x, who) => x.kind === 'more' ? ['They want more', `Add ${who(x.player).name}`] : x.kind === 'instead' ? [`They don't want ${who(x.out).name}`, `Offer ${who(x.player).name} instead`]
+  : [x.better ? 'A better trade for you' : "It's still no", `${last(x.give, who)} to ${x.name} for ${last(x.get, who)}`];

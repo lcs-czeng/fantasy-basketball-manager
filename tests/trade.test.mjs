@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { expected } from '../js/engine/sim.js';
-import { market, strength, settle, edge, check, find } from '../js/engine/trade.js';
+import { market, strength, settle, edge, check, find, backups } from '../js/engine/trade.js';
 
 const SLOTS = ['PG', 'SF', 'C', 'UTIL'], ANY = ['PG', 'SF', 'C'];
 // A small league: 3 weeks (the last one is a playoff week), 4 lineup spots, 2 on the bench. Each player has 3 games a week.
@@ -114,4 +114,33 @@ test('with no weeks left there is nothing to find, and missing numbers never tur
   const m = market(league({ 1: { ...mine, ghost: [[], 0, 0, 0, 0] }, 2: theirs }, { limit: 7 })), r = check(m, { team: 2, give: ['ghost'], get: ['gem'] }, { n: 100 });
   for (const k of ['gain', 'regular', 'playoffs', 'steady', 'theirs', 'edge']) assert.ok(Number.isFinite(r[k]), k);
   assert.ok((await find(m, { n: 50 })).every(t => Number.isFinite(t.gain)));
+});
+
+test('if they want more, adds the player they would value who costs him least', () => {
+  const m = base(), trade = { team: 2, give: ['mid'], get: ['gem'] }, [more] = backups(m, trade, { n: 200 }).filter(t => t.kind === 'more');
+  assert.deepEqual([more.player, more.give, more.get, more.team], ['flat', ['mid', 'flat'], ['gem'], 2], 'low is no better than a free agent, so adding him says nothing');
+  assert.equal(more.edge, 5); assert.equal(more.gain, check(m, { ...trade, give: more.give }, { n: 200 }).gain, 'the same number Build shows');
+  const [fair] = backups(m, { ...trade, give: ['flat'] }, { n: 200 }).filter(t => t.kind === 'more'); assert.equal(fair.player, 'mid', 'even when low would cost him less and the offer is fair already');
+});
+
+test('if they turn down one of his players, offers another in his place that still looks fair', () => {
+  const two = backups(base(), { team: 2, give: ['flat', 'low'], get: ['gem'] }, { n: 200 }).filter(t => t.kind === 'instead'); assert.ok(two.length);
+  for (const t of two) { assert.ok(!t.give.includes(t.out) && t.give.includes(t.player) && t.give.length === 2, JSON.stringify(t)); assert.ok(t.edge >= -1, `${t.edge}`); assert.ok(t.gain >= 1, `${t.gain}`); }
+  assert.deepEqual(two.map(t => t.gain), two.map(t => t.gain).sort((a, b) => b - a), 'best first'); assert.equal(new Set(two.map(t => t.out)).size, two.length, 'one each');
+  const [swap] = backups(base(), { team: 2, give: ['mid'], get: ['gem'] }, { n: 200 }).filter(t => t.kind === 'instead'); assert.deepEqual([swap.out, swap.player], ['mid', 'flat']);
+});
+
+test('an offer that was generous is not replaced by one that only just looks fair', () => {
+  const m = market(league({ 1: { ...mine, big: [ANY, 23, 12] }, 2: theirs }, { free: FREE, limit: 7 })), [swap] = backups(m, { team: 2, give: ['big'], get: ['gem'] }, { n: 100 }).filter(t => t.kind === 'instead');
+  assert.equal(edge(m, ['gem'], ['big']), 6); assert.equal(swap, undefined, 'flat would take it down to 1');
+});
+
+test('never falls back on a player he keeps, or on a trade not worth making', () => {
+  assert.ok(backups(base(), { team: 2, give: ['mid'], get: ['gem'] }, { keep: ['flat'], n: 100 }).every(t => !t.give.includes('flat')));
+  assert.deepEqual(backups(base(), { team: 2, give: ['pg'], get: ['PG'] }, { n: 200 }), [], 'an even swap leaves nothing to add');
+});
+
+test('a fallback still looks fair to them, and never leans on someone who is out', () => {
+  const only = { keep: ['flat', 'pg', 'sf', 'c'], n: 100 }; assert.deepEqual(backups(base(), { team: 2, give: ['low'], get: ['gem'] }, only), [], 'adding mid leaves it two short');
+  const m = base(); m.players.flat.status = 'Out'; assert.ok(backups(m, { team: 2, give: ['mid'], get: ['gem'] }, { n: 100 }).every(t => t.player !== 'flat'), 'hurt players are a hard sell');
 });

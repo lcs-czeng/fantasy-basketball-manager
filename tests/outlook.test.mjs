@@ -50,6 +50,20 @@ test('season averages use league scoring and remember how many games they cover'
   assert.deepEqual(parts.find(p => p.averages).averages, { a: [15, 10] });
 });
 
+const deal = (at, adds, drops, more) => ({ type: 'trade', status: 'complete', created: at, adds, drops, draft_picks: [], waiver_budget: [], ...more });
+test('reads the trades made so far, and nothing else that happened', async () => {
+  const weeks = { 1: [deal(5, { a: 2, x: 1 }, { a: 1, x: 2 }), { type: 'waiver', status: 'complete', created: 6, adds: { f: 1 }, drops: null }], 2: [deal(9, { b: 2 }, { b: 1 }, { draft_picks: [{}] }), deal(8, { h: 1 }, { h: 2 }, { status: 'failed' }), deal(7, null, null, { waiver_budget: [{}] })] };
+  const seen = []; globalThis.fetch = async u => { const w = /transactions\/(\d+)$/.exec(u)?.[1]; if (w) seen.push(u.slice(u.indexOf('/league/'))); return answer(w ? weeks[w] || null : []); };
+  const parts = [], r = await loadOutlook({ season: '2026', weeks: [], scoring, leagueId: 'L', week: 3 }, p => parts.push(p), Date.parse('2027-01-02T00:00Z')), part = parts.find(p => p.trades);
+  assert.deepEqual(seen.sort(), [1, 2, 3].map(w => `/league/L/transactions/${w}`)); assert.equal(part.at, '2027-01-02T00:00:00.000Z'); assert.deepEqual(r.failed, []);
+  assert.deepEqual(part.trades, [{ at: 5, adds: { a: 2, x: 1 }, drops: { a: 1, x: 2 }, extra: false }, { at: 7, adds: {}, drops: {}, extra: true }, { at: 9, adds: { b: 2 }, drops: { b: 1 }, extra: true }], 'oldest first; extra: picks or money came with it');
+});
+
+test('trades that will not download are reported, not taken for none', async () => {
+  globalThis.fetch = async u => { if (/transactions\/2$/.test(u)) throw new Error('slow'); return answer([]); };
+  const parts = [], r = await loadOutlook({ season: '2026', weeks: [], scoring, leagueId: 'L', week: 2 }, p => parts.push(p)); assert.deepEqual(r.failed, ['trades']); assert.ok(!parts.some(p => p.trades));
+});
+
 const raw = (over = {}) => ({ week: 11, rosterId: 1, league: { roster_positions: ['PG', 'C', 'BN', 'IR'], trade: LCS }, notes: {}, users: [{ user_id: 'u1', display_name: 'me' }, { user_id: 'u2', display_name: 'them', metadata: { team_name: 'Them FC' } }],
   rosters: [{ roster_id: 1, owner_id: 'u1', players: ['a', 'b'], reserve: null, settings: { wins: 5, losses: 5 } }, { roster_id: 2, owner_id: 'u2', players: ['x', 'h', 'ghost'], reserve: ['h'], settings: { wins: 6, losses: 4 } }], ...over });
 const outlook = { weeks: { 12: { days: 4, games: { a: [[0, 20], [2, 22]], b: [[0, 10]], h: [[1, 0], [3, 30]], x: [[1, 18]], f: [[2, 16]] } }, 13: { days: 3, games: { a: [[0, 24]], f: [[1, 12]] } } },
@@ -61,6 +75,18 @@ test('reads every team: name, record, open spots, averages and projections', () 
   assert.deepEqual([g.players.a.name, g.players.a.avg, g.players.a.gp, g.players.a.proj, g.players.a.left], ['Ace', 19, 30, 22, 3]);
   assert.deepEqual([g.players.h.proj, g.players.h.share, g.players.h.status], [30, .5, 'Out'], 'misses one of two games');
   assert.deepEqual(g.free, ['f']); assert.equal(g.me, 1);
+});
+
+test('knows the standings, by wins and then points, and how many make the playoffs', () => {
+  const at = (...s) => { const r = raw(); r.rosters.forEach((x, i) => { x.settings = s[i]; }); return buildLeague(r, outlook).teams.map(t => t.place); };
+  assert.deepEqual(at({ wins: 5, losses: 5, fpts: 2300 }, { wins: 6, losses: 4, fpts: 2000 }), [2, 1]); assert.deepEqual(at({ wins: 5, fpts: 2106, fpts_decimal: 20 }, { wins: 5, fpts: 2106, fpts_decimal: 90 }), [2, 1]); assert.deepEqual(at({ wins: 5, ties: 1 }, { wins: 5 }), [1, 2]);
+  assert.equal(buildLeague(raw(), outlook).cut, 6); assert.equal(buildLeague(raw(), outlook).next, 12);
+});
+
+test('past trades come along with the names of everyone in them', () => {
+  const g = buildLeague(raw(), { ...outlook, people: { ...outlook.people, z: ['Zo', 'Zed', ['SG'], 'CHI', null] }, trades: [{ at: 5, adds: { x: 2 }, drops: { x: 1, z: 2 }, extra: false }] });
+  assert.equal(g.trades.length, 1); assert.equal(g.players.z.name, 'Zed', 'though he is on no roster now'); assert.ok(!g.free.includes('z'));
+  assert.equal(buildLeague(raw(), outlook).trades, null, 'not read yet is not the same as none');
 });
 
 test('someone with no numbers counts as zero and never breaks a total', () => {
@@ -93,8 +119,9 @@ test('injury news and the expected return date come along', () => {
 test('downloaded parts join what is already there, and only what is missing or old is due', () => {
   const now = Date.parse('2027-01-01T12:00Z'), early = '2026-12-31T12:00Z', late = '2027-01-01T11:00Z', start = { weeks: { 11: { at: late }, 12: { at: early, days: 4, games: {} } }, people: { a: ['Al'] }, averages: {}, at: null };
   const o = add(add(start, { week: 13, value: { at: late, days: 3, games: {} }, people: { b: ['Bo'] } }, [12, 13, 14]), { at: late, averages: { a: [15, 10] }, people: {} }, [12, 13, 14]);
+  const t = add(o, { at: late, trades: [{ at: 1, adds: {}, drops: {}, extra: false }] }, [12, 13, 14]); assert.equal(t.trades.length, 1); assert.deepEqual(t.averages, o.averages, 'the rest stays'); assert.equal(add(t, { week: 14, value: { at: late } }, [12, 13, 14]).trades.length, 1);
   assert.deepEqual(Object.keys(o.weeks), ['12', '13'], 'weeks already played go'); assert.deepEqual(Object.keys(o.people), ['a', 'b']); assert.deepEqual(o.averages, { a: [15, 10] });
-  assert.deepEqual(ages(o), { 12: early, 13: late, averages: late }); assert.deepEqual(due(ages(o), [12, 13, 14], now), [12, 14]); assert.deepEqual(due({}, [12], now), ['averages', 12]);
+  assert.deepEqual(ages(t), { 12: early, 13: late, averages: late, trades: late }); assert.deepEqual(due(ages(t), [12, 13, 14], now), [12, 14]); assert.deepEqual(due(ages(o), [13], now), ['trades'], 'a copy saved before trades were read only needs those'); assert.deepEqual(due({}, [12], now), ['averages', 'trades', 12]);
 });
 
 test('a trade being built keeps only players who are still on those teams', () => {

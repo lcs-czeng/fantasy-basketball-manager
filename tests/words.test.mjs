@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reason, headline, odds, pct, age, slotMoves, slotReason, gain, both, looks, span, condition, afterwards, reading, checking, leftOut, form, average, steady, theirSide, planned } from '../js/ui/words.js';
+import { reason, headline, odds, pct, age, slotMoves, slotReason, gain, both, looks, span, condition, afterwards, reading, checking, leftOut, form, average, steady, theirSide, planned, message, timing, inFavour, watchOut, backup } from '../js/ui/words.js';
 const d = (o = {}) => ({ score: 24.5, call: 'lock', lean: 'lock', beats: .26, ahead: [{}, {}, {}], ...o });
 test('reasons read as sentences', () => {
   assert.equal(headline(d(), 'Pritchard'), 'Lock Pritchard at 24.5');
@@ -29,7 +29,7 @@ test('names and weeks read as sentences', () => {
   assert.equal(both(['Bailey']), 'Bailey'); assert.equal(both(['Şengün', 'Bailey']), 'Şengün and Bailey'); assert.equal(both(['A', 'B', 'C']), 'A, B and C');
   assert.equal(span([{ week: 12 }, { week: 13 }, { week: 24 }]), 'weeks 12 to 24'); assert.equal(span([{ week: 24 }]), 'week 24');
 });
-test('a planned trade reads as a sentence', () => { assert.equal(planned('Bois', ['Anunoby', 'Bailey'], ['Johnson']), 'Planned with Bois: Anunoby and Bailey for Johnson. Everything here counts it as done.'); assert.equal(planned('Bois', ['Joe'], ['Jackson Jr.']), 'Planned with Bois: Joe for Jackson Jr. Everything here counts it as done.'); });
+test('a planned trade reads as a sentence', () => { assert.equal(planned('Hoops', ['Anunoby', 'Bailey'], ['Johnson']), 'Planned with Hoops: Anunoby and Bailey for Johnson. Everything here counts it as done.'); assert.equal(planned('Hoops', ['Joe'], ['Jackson Jr.']), 'Planned with Hoops: Joe for Jackson Jr. Everything here counts it as done.'); });
 test('how a trade looks to them', () => {
   assert.deepEqual([2, 1.9, 0, -2, -2.1, -4, -4.1].map(looks), ['Looks good for them', 'Looks even to them', 'Looks even to them', 'Looks even to them', 'They may want more', 'They may want more', "They'd probably say no"]);
 });
@@ -57,4 +57,65 @@ test('a player without a real average or a projection shows a dash', () => {
 });
 test('what a trade is worth if averages hold, and to the other side', () => {
   assert.equal(steady(4.44), '+4.4 if averages hold.'); assert.equal(theirSide(-8.1), 'By projection it costs them 8.1 a week.'); assert.equal(theirSide(2), 'By projection it adds 2.0 a week for them.'); assert.equal(theirSide(.02), 'By projection it changes nothing for them.');
+});
+
+const WHO = Object.fromEntries(Object.entries({ o: ['OG', 'Anunoby', 19.4], b: ['Ace', 'Bailey', 17.8], j: ['Jalen', 'Johnson', 32.4], c: ['Cedric', 'Coward', 15], s: ['Shai', 'Gilgeous-Alexander', 35], k: ['Desmond', 'Bane', 19], n: ['Daniss', 'Jenkins', 16.9], a: ['Precious', 'Achiuwa', 14.6], y: ['Trey', 'Lyles', 9], t: ['Gui', 'Santos', 8], r: ['Kevin', 'Porter Jr.', 21], i: ['Isaiah', 'Joe', 16.5] })
+  .map(([id, [first, name, avg]]) => [id, { id, name, full: `${first} ${name}`, avg, gp: 30 }])), who = id => WHO[id];
+const fact = o => ({ starts: [], over: [], deep: false, games: null, deals: null, paid: null, wait: [], until: null, admit: [], before: [], returns: null, close: null, ...o }), trade = o => ({ give: ['o', 'b'], get: ['j'], edge: 0, theirs: 0, theirDrop: [], ...o });
+
+test('the message asks, offers, gives an honest reason and leaves the door open', () => {
+  const says = (o, r) => message(fact(o), trade(r), who).replace(/^Hey, /, '').replace(/ If that's not it, who do you like on my team\?$/, '');
+  assert.equal(message(fact(), trade({ give: ['o'] }), who), "Hey, would you move Jalen Johnson? I'd give you OG Anunoby. If that's not it, who do you like on my team?", 'claims nothing that is not so');
+  assert.equal(says({ starts: ['o', 'b'], deep: true }), "would you move Jalen Johnson? I'd give you OG Anunoby and Ace Bailey. I've got more depth than I can start, and they'd both start for you.");
+  assert.equal(says({ starts: ['b'], deep: true }), "would you move Jalen Johnson? I'd give you OG Anunoby and Ace Bailey. I've got more depth than I can start, and Bailey would start for you.");
+  assert.equal(says({ starts: ['o'] }, { give: ['o'] }), "would you move Jalen Johnson? I'd give you OG Anunoby. He'd start for you.");
+  assert.equal(says({ starts: ['o', 'b', 'i'] }, { give: ['o', 'b', 'i'] }), "would you move Jalen Johnson? I'd give you OG Anunoby, Ace Bailey and Isaiah Joe. They'd all start for you.");
+  assert.equal(says({ deep: true }, { give: ['r'] }), "would you move Jalen Johnson? I'd give you Kevin Porter Jr. I've got more depth than I can start.", 'one full stop');
+  assert.equal(says({ deals: { n: 0, most: false } }, { give: ['o'], get: ['j', 'c'] }), "are you open to a trade? I'd like Jalen Johnson and Cedric Coward, and I'd give you OG Anunoby.", 'someone who has not traded yet is asked that first');
+});
+
+test('when to make the offer', () => {
+  const at = o => timing(fact(o), who).replaceAll('\u00a0', ' '), both = (until, returns) => at({ wait: ['o', 'b'], until, before: ['j'], returns });
+  assert.equal(at(), ''); assert.equal(timing(fact({ before: ['j'], returns: '2027-01-07' }), who), 'Before Johnson is back, maybe Jan\u00a07. Good news on him raises the price.', 'the date stays on one line');
+  assert.equal(at({ before: ['j', 'c'] }), 'Before Johnson and Coward are back. Good news on them raises the price.');
+  assert.equal(at({ wait: ['o', 'b'], until: '2027-01-02' }), 'After Anunoby and Bailey are back, maybe Jan 2. Hurt players are a harder sell.'); assert.equal(at({ wait: ['o'] }), 'After Anunoby is back. Hurt players are a harder sell.');
+  assert.equal(both('2027-01-02', '2027-01-07'), 'After Anunoby and Bailey are back, maybe Jan 2, and before Johnson is, maybe Jan 7. Hurt players are a harder sell, and good news on Johnson raises the price.');
+  assert.equal(both(null, null), 'After Anunoby and Bailey are back and before Johnson is. Hurt players are a harder sell, and good news on Johnson raises the price.');
+  for (const until of ['2027-01-07', '2027-01-09']) assert.equal(both(until, '2027-01-07'), "Now. Johnson may be back as soon as Anunoby and Bailey are, and good news on him raises the price.", 'there is nothing to wait for');
+});
+
+test('points in his favour, at most three, the strongest first', () => {
+  const say = (o, r) => inFavour(fact(o), trade(r), who);
+  assert.deepEqual(say({ starts: ['o', 'b'], over: ['n', 'a'] }), ['Anunoby and Bailey would both start for them by season average, ahead of Jenkins (16.9) and Achiuwa (14.6).']);
+  assert.deepEqual(say({ starts: ['o'] }, { give: ['o'] }), ['Anunoby would start for them by season average.']);
+  assert.deepEqual(inFavour(fact({ starts: ['o'], over: ['a'] }), trade({ give: ['o'] }), id => id === 'a' ? { ...WHO.a, gp: 2 } : WHO[id]), ['Anunoby would start for them by season average, ahead of Achiuwa.'], 'two games are not an average');
+  assert.deepEqual(say({ starts: ['o', 'b', 'i'] }, { give: ['o', 'b', 'i'] }), ['Anunoby, Bailey and Joe would all start for them by season average.']);
+  assert.deepEqual(say({ starts: ['b'], over: ['a'] }), ["Lead with Bailey, who'd start for them by season average, ahead of Achiuwa (14.6)."]);
+  assert.deepEqual(say({}, { theirs: 2.34 }), ['By projection it helps them too, by about 2.3 a week.']); assert.deepEqual(say({}, { theirs: .9 }), []);
+  assert.deepEqual(say({}, { edge: 2 }), ["By season average they come out ahead, so don't add anyone yet."]); assert.deepEqual(say({}, { edge: 1.9 }), []);
+  assert.deepEqual(say({ paid: { gave: ['i'], got: ['j', 'r'], more: false } }), ["They only gave up Joe to get Johnson and Porter Jr. You're offering more."]); assert.deepEqual(say({ paid: { gave: ['i'], got: ['j'], more: true } }), []);
+  assert.deepEqual(say({ deals: { n: 6, most: true } }), ["They've made 6 trades, the most in the league, so they're open to deals."]); assert.deepEqual(say({ deals: { n: 3, most: false } }), ["They've made 3 trades this season, so they're open to deals."]); assert.deepEqual(say({ deals: { n: 2, most: true } }), []);
+  assert.deepEqual(say({ games: { give: [['o', 3], ['b', 4]], get: [['j', 2]] } }), ["They'd get more games next week: 3 from Anunoby and 4 from Bailey, against 2 from Johnson."]);
+  assert.deepEqual(say({ games: { give: [['o', 1]], get: [['j', 0]] } }, { give: ['o'] }), ["They'd get more games next week: 1 from Anunoby, against none from Johnson."]);
+  const all = say({ starts: ['o', 'b'], deals: { n: 6, most: true }, games: { give: [['o', 3]], get: [['j', 2]] } }, { edge: 3, theirs: 2 }); assert.equal(all.length, 3); assert.match(all[0], /start/); assert.match(all[1], /projection/);
+});
+
+test('what to watch out for', () => {
+  const mind = (o, r) => watchOut(fact({ starts: ['o', 'b'], ...o }), trade(r), who), paid = { gave: ['s', 'k'], got: ['j', 'r'], more: true }, first = 'Expect a first no.'; assert.deepEqual(mind(), []);
+  assert.deepEqual(mind({ paid }), [`${first} They gave up Gilgeous-Alexander and Bane to get Johnson and Porter Jr.`]); assert.deepEqual(mind({ paid: { ...paid, more: false } }), []);
+  assert.deepEqual(mind({ starts: [] }), [`${first} Neither player would start for them by season average.`]); assert.deepEqual(mind({ starts: [] }, { give: ['o'] }), [`${first} He wouldn't start for them by season average.`]); assert.deepEqual(mind({ starts: [] }, { give: ['o', 'b', 'i'] }), [`${first} None of your players would start for them by season average.`]);
+  assert.deepEqual(mind({}, { gain: -3.24 }), ['This costs you about 3.2 a week, so change it before you send it.']); assert.deepEqual(mind({}, { gain: -.9 }), []);
+  assert.deepEqual(mind({}, { edge: -2.1 }), [`${first} By season average they come out behind.`]); assert.deepEqual(mind({}, { edge: -2 }), []); assert.deepEqual(mind({ deals: { n: 0, most: false } }), ["Give it time. They haven't made a trade this season."]);
+  assert.deepEqual(mind({ paid, starts: [], deals: { n: 0, most: false } }, { edge: -5 }), [`${first} By season average they come out behind.`], 'one reason is enough, the plainest');
+  assert.deepEqual(mind({ admit: ['b', 'r'] }), ["Say up front that Bailey and Porter Jr. are hurt. They'll see it anyway."]); assert.deepEqual(mind({ admit: ['b'] }), ["Say up front that Bailey is hurt. They'll see it anyway."]);
+  assert.deepEqual(mind({}, { theirDrop: ['y', 't'] }), ["They'd have to drop 2 players, likely Lyles and Santos. If that's the problem, offer to take them in the deal."]); assert.deepEqual(mind({}, { theirDrop: ['r'] }), ["They'd have to drop someone, likely Porter Jr. If that's the problem, offer to take him in the deal."]);
+  assert.deepEqual(mind({}, { theirs: -8.12 }), ["Don't bring up projections. By those, this costs them about 8.1 a week. If they come up, stick to season averages."]); assert.deepEqual(mind({}, { theirs: -.9 }), []);
+  assert.equal(mind({}, { theirs: -8.12, edge: -3 })[1], "Don't bring up projections. By those, this costs them about 8.1 a week.", 'averages are no help either');
+  assert.deepEqual(mind({ close: { me: 6, them: 7, cut: 6 } }), ["Don't bring up the standings. You're 6th, they're 7th and only 6 make the playoffs."]); assert.match(mind({ close: { me: 1, them: 2, cut: 3 } })[0], /1st, they're 2nd/); assert.match(mind({ close: { me: 13, them: 3, cut: 4 } })[0], /13th, they're 3rd/);
+  assert.equal(mind({ paid, admit: ['b'], close: { me: 6, them: 7, cut: 6 } }, { theirDrop: ['y'], theirs: -8 }).length, 4, 'short enough to read');
+});
+
+test('each fallback says when to use it', () => {
+  assert.deepEqual(backup({ kind: 'more', player: 'i' }, who), ['They want more', 'Add Joe']); assert.deepEqual(backup({ kind: 'instead', out: 'b', player: 'i' }, who), ["They don't want Bailey", 'Offer Joe instead']);
+  const next = { kind: 'next', name: 'Hoops', give: ['o', 'b'], get: ['c'] }; assert.deepEqual(backup(next, who), ["It's still no", 'Anunoby and Bailey to Hoops for Coward']); assert.deepEqual(backup({ ...next, better: true }, who), ['A better trade for you', 'Anunoby and Bailey to Hoops for Coward']);
 });
