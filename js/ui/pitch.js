@@ -8,8 +8,9 @@ import { both, gain, message, timing, inFavour, watchOut, backup } from './words
 export function Pitch({ t, league, trade, r: now, planned, choose, close }) {
   const g = useMemo(() => league.trades || !t.league?.trades ? league : { ...league, trades: t.league.trades, players: { ...t.league.players, ...league.players } }, [t.league?.trades]);
   const ref = useRef(), [asked, setAsked] = useState(null), found = asked && t.backups?.id === asked ? t.backups : null, [copied, setCopied] = useState(null), team = id => g.teams.find(x => x.id === id).name, who = id => g.players[id], names = ids => both(ids.map(id => who(id).name));
-  useEffect(() => { const d = ref.current; if (!d.open) d.showModal(); setAsked(t.findBackups(trade, planned ? league : undefined)); return () => d.close(); }, []);
-  const f = useMemo(() => pitch(g, trade), [g]), r = now || found?.r, text = message(f, trade, who), when = timing(f, who), best = r && !planned ? nextBest(t.ideas?.filter(x => [...x.give, ...x.get].every(who)), r) : null; // the ideas on a planned trade's list already count it as done
+  const f = useMemo(() => pitch(g, trade), [g]);
+  useEffect(() => { const d = ref.current; if (!d.open) d.showModal(); setAsked(t.findBackups(trade, f.before, planned ? league : undefined)); return () => d.close(); }, []);
+  const r = now || found?.r, text = message(f, trade, who), when = f.before.length && !found ? `Checking what happens if ${names(f.before)} ${f.before.length > 1 ? 'are' : 'is'} out longer.` : timing(f, who, found?.late), best = r && !planned ? nextBest(t.ideas?.filter(x => [...x.give, ...x.get].every(who)), r) : null; // the ideas on a planned trade's list already count it as done
   const offers = found ? [...found.list, ...best ? [{ ...best, kind: 'next', name: team(best.team) }] : []] : []; // all at once, so none moves under his finger
   const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied('yes'); } catch { setCopied('no'); } }, tips = (title, list) => list.length > 0 && html`<h3>${title}</h3><ul class="tips">${list.map(x => html`<li>${x}</li>`)}</ul>`;
   return html`<dialog ref=${ref} onClose=${close} onClick=${e => e.target === ref.current && close()} aria-label=${`Pitch it to ${team(trade.team)}`}><div class="sheet">

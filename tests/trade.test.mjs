@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { expected } from '../js/engine/sim.js';
-import { market, strength, settle, edge, check, find, backups } from '../js/engine/trade.js';
+import { market, strength, settle, edge, check, find, backups, later } from '../js/engine/trade.js';
 
 const SLOTS = ['PG', 'SF', 'C', 'UTIL'], ANY = ['PG', 'SF', 'C'];
 // A small league: 3 weeks (the last one is a playoff week), 4 lineup spots, 2 on the bench. Each player has 3 games a week.
@@ -143,4 +143,10 @@ test('never falls back on a player he keeps, or on a trade not worth making', ()
 test('a fallback still looks fair to them, and never leans on someone who is out', () => {
   const only = { keep: ['flat', 'pg', 'sf', 'c'], n: 100 }; assert.deepEqual(backups(base(), { team: 2, give: ['low'], get: ['gem'] }, only), [], 'adding mid leaves it two short');
   const m = base(); m.players.flat.status = 'Out'; assert.ok(backups(m, { team: 2, give: ['mid'], get: ['gem'] }, { n: 100 }).every(t => t.player !== 'flat'), 'hurt players are a hard sell');
+});
+
+test('works out what is left of a trade if a hurt player misses the next weeks too', () => {
+  const m = base(), trade = { team: 2, give: ['flat'], get: ['gem'] }, now = check(m, trade, { n: 300 }), one = later(m, trade, ['gem'], { weeks: 1, n: 300 }), all = later(m, trade, ['gem'], { weeks: 3, n: 300 });
+  assert.ok(one.gain < now.gain - 1 && one.gain > all.gain + 1, `${now.gain} ${one.gain} ${all.gain}`); assert.ok(one.steady < now.steady, `${now.steady} ${one.steady}`); assert.ok(all.gain < 0, 'nobody in return');
+  assert.equal(later(m, trade, ['gem'], { weeks: 0, n: 300 }).gain, now.gain); assert.equal(check(m, trade, { n: 300 }).gain, now.gain, 'the league itself is left alone'); assert.equal(check(market(league({ 1: mine, 2: theirs }, { free: FREE })), trade, { n: 300 }).gain, now.gain);
 });

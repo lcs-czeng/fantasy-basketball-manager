@@ -84,8 +84,14 @@ export function message(f, r, who) {
   const why = [f.deep && "I've got more depth than I can start", start].filter(Boolean).join(', and '), ask = f.deals?.n === 0 ? `are you open to a trade? I'd like ${full(r.get)}, and` : `would you move ${full(r.get)}?`;
   return [`Hey, ${ask} ${stop(`I'd give you ${full(r.give)}`)}`, why && `${why[0].toUpperCase()}${why.slice(1)}.`, "If that's not it, who do you like on my team?"].filter(Boolean).join(' ');
 }
-// The best moment for the offer. Empty when nobody is hurt, because then any time will do.
-export function timing(f, who) {
+// The best moment for the offer. Empty when nobody is hurt, because then any time will do. late: what the trade is worth if the hurt
+// players he'd get miss another month. If that's little, he's better off waiting for news, even if it raises the price.
+export function timing(f, who, late) {
+  if (!late) return moment(f, who);
+  const firm = Math.min(late.gain, late.steady) > 0, many = f.before.length > 1;
+  return `${firm ? moment(f, who) : `Once ${last(f.before, who)} ${are(f.before)} cleared to play.`} If ${many ? 'they miss' : 'he misses'} another month, it's ${firm ? 'still' : 'only'} ${gain(late.gain)} a week, or ${gain(late.steady)} if averages hold.`;
+}
+function moment(f, who) {
   const mine = `${last(f.wait, who)} ${are(f.wait)}`, theirs = last(f.before, who), him = f.before.length > 1 ? 'them' : 'him', hard = 'Hurt players are a harder sell';
   if (!f.wait.length) return f.before.length ? `Before ${theirs} ${are(f.before)} back${maybe(f.returns)}. Good news on ${him} raises the price.` : '';
   if (!f.before.length) return `After ${mine} back${maybe(f.until)}. ${hard}.`;

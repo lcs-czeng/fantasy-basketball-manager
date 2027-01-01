@@ -131,3 +131,9 @@ export function backups(m, { team: id, give, get }, { keep = [], n = 600, least 
   return [...best(rest.filter(x => look(m, x) >= WORTH).map(x => ({ kind: 'more', player: x, give: [...give, x] }))),
     ...give.flatMap(out => best(rest.map(x => ({ kind: 'instead', out, player: x, give: give.map(y => y === out ? x : y) })))).sort((a, b) => b.gain - a.gain)];
 }
+
+// The same trade if these players miss the next few weeks as well, because a return date is only a guess.
+export function later(m, trade, ids, { weeks = 4, ...how } = {}) {
+  const out = Object.fromEntries(ids.map(id => [id, []])), done = new Map([...m.done].filter(([key]) => !ids.some(id => key.includes(id)))); // what doesn't involve them stays worked out
+  return check({ ...m, done, weeks: m.weeks.map((w, k) => k < weeks ? { ...w, games: { ...w.games, ...out } } : w) }, trade, { ...how, spot: false });
+}

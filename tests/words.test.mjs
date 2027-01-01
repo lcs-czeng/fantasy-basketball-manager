@@ -84,6 +84,14 @@ test('when to make the offer', () => {
   for (const until of ['2027-01-07', '2027-01-09']) assert.equal(both(until, '2027-01-07'), "Now. Johnson may be back as soon as Anunoby and Bailey are, and good news on him raises the price.", 'there is nothing to wait for');
 });
 
+test('a hurt player is only worth hurrying for if the trade survives a longer absence', () => {
+  const at = (o, late) => timing(fact(o), who, late).replaceAll('\u00a0', ' '), hurt = { before: ['j'], returns: '2027-01-07' };
+  assert.equal(at(hurt, { gain: 5.42, steady: 1.8 }), "Before Johnson is back, maybe Jan 7. Good news on him raises the price. If he misses another month, it's still +5.4 a week, or +1.8 if averages hold.");
+  assert.equal(at({ ...hurt, wait: ['o'], until: '2027-01-02' }, { gain: 5.42, steady: 1.8 }), "After Anunoby is back, maybe Jan 2, and before Johnson is, maybe Jan 7. Hurt players are a harder sell, and good news on Johnson raises the price. If he misses another month, it's still +5.4 a week, or +1.8 if averages hold.");
+  assert.equal(at(hurt, { gain: 1.7, steady: -1.3 }), "Once Johnson is cleared to play. If he misses another month, it's only +1.7 a week, or −1.3 if averages hold."); assert.equal(at({ ...hurt, wait: ['o'] }, { gain: -.5, steady: 1 }), "Once Johnson is cleared to play. If he misses another month, it's only −0.5 a week, or +1.0 if averages hold.");
+  assert.equal(at({ before: ['j', 'c'] }, { gain: 0, steady: 0 }), "Once Johnson and Coward are cleared to play. If they miss another month, it's only 0.0 a week, or 0.0 if averages hold."); assert.match(at({ before: ['j', 'c'] }, { gain: 2, steady: 1 }), /If they miss another month, it's still/);
+});
+
 test('points in his favour, at most three, the strongest first', () => {
   const say = (o, r) => inFavour(fact(o), trade(r), who);
   assert.deepEqual(say({ starts: ['o', 'b'], over: ['n', 'a'] }), ['Anunoby and Bailey would both start for them by season average, ahead of Jenkins (16.9) and Achiuwa (14.6).']);

@@ -59,7 +59,7 @@ export function useTrade(raw, settings, shown) {
     pick: (team, id) => save({ draft: team === league.me ? { ...draft, give: swap(draft.give, id) } : { team, give: draft.give, get: draft.team === team ? swap(draft.get, id) : [id] } }),
     team: team => save({ draft: { team, give: draft.give, get: [] } }), clear: () => save({ draft: { ...draft, give: [], get: [] } }),
     without: old => buildLeague(raw, outlook, league.plan.filter(p => p !== old)),
-    findBackups: ({ team, give, get }, other) => { const id = ++pitching.current; ask({ kind: 'backups', id, trade: { team, give, get }, keep: now.current.keep, league: other }); return id; }, // the answer comes in backups, with this id
+    findBackups: ({ team, give, get }, hurt, other) => { const id = ++pitching.current; ask({ kind: 'backups', id, trade: { team, give, get }, hurt, keep: now.current.keep, league: other }); return id; }, // the answer comes in backups, with this id
     wont: id => save({ keep: swap(now.current.keep, id) }),
     plan: () => { setGone(false); save({ plan: [...league.plan, { team: draft.team, give: draft.give, get: draft.get, drop: result.drop }], draft: null }); setPart('Find'); },
     unplan: i => { setGone(false); save({ plan: league.plan.filter((_, j) => j !== i) }); } };
