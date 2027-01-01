@@ -5,7 +5,7 @@ import { weekExpected } from '../engine/history.js';
 const V1 = 'https://api.sleeper.app/v1', API = 'https://api.sleeper.com', ESPN = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
 let headers; // only the server job names itself; ESPN refuses its default name
 export const identify = name => { headers = { 'user-agent': name }; };
-async function get(url, ms = 25000) {
+export async function get(url, ms = 25000) {
   const r = await fetch(url, { signal: AbortSignal.timeout(ms), cache: 'no-store', ...(headers && { headers }) });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
   return r.json();
@@ -34,8 +34,9 @@ export async function loadRaw({ leagueId, userId }, { averages: wantAverages = t
   const pair = matchups.filter(m => m === mine || (mine.matchup_id != null && m.matchup_id === mine.matchup_id)), ids = new Set(pair.flatMap(m => m.players || []));
   const keep = rows => rows.filter(r => ids.has(r.player_id));
   // Only this matchup is kept, so the last good copy fits in the browser's storage.
-  return { at: new Date().toISOString(), rosterId: roster.roster_id, week, season, league: { name: league.name, roster_positions: league.roster_positions, scoring_settings: league.scoring_settings, scored: league.settings?.last_scored_leg || 0 },
-    users: users.map(u => ({ user_id: u.user_id, display_name: u.display_name, metadata: { team_name: u.metadata?.team_name } })), rosters: rosters.map(r => ({ roster_id: r.roster_id, owner_id: r.owner_id, settings: r.settings })),
+  return { at: new Date().toISOString(), rosterId: roster.roster_id, week, season, league: { name: league.name, roster_positions: league.roster_positions, scoring_settings: league.scoring_settings, scored: league.settings?.last_scored_leg || 0,
+      trade: { deadline: league.settings?.trade_deadline, playoffs: league.settings?.playoff_week_start, teams: league.settings?.playoff_teams, type: league.settings?.playoff_round_type } },
+    users: users.map(u => ({ user_id: u.user_id, display_name: u.display_name, metadata: { team_name: u.metadata?.team_name } })), rosters: rosters.map(r => ({ roster_id: r.roster_id, owner_id: r.owner_id, settings: r.settings, players: r.players || [], reserve: r.reserve || [] })),
     matchups: pair.map(m => ({ roster_id: m.roster_id, matchup_id: m.matchup_id, players: m.players, starters: m.starters })), schedule: games.map(g => ({ game_id: g.game_id, date: g.date, week: g.week, status: g.status, home: { team: g.home.team }, away: { team: g.away.team } })),
     projections: keep(projections), stats: keep(stats), averages: keep(averages), tips: tipsFrom(boards.flatMap(b => b?.events || [])), notes: notesFrom(injuries), partial: !injuries || boards.some(b => !b) };
 }

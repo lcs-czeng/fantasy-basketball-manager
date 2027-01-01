@@ -7,7 +7,9 @@ const STATE = { pre_game: 'next', in_game: 'live', complete: 'done' }; // anythi
 const HOUR = 3600e3;
 
 export const etDate = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv)$/, '').trim();
+export const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv)$/, '').trim();
+
+export const teamName = (user, rosterId) => user?.metadata?.team_name?.trim() || user?.display_name || `Team ${rosterId}`;
 
 export function tipsFrom(events) {
   const out = {};
@@ -20,14 +22,14 @@ export function tipsFrom(events) {
 export function notesFrom(json) {
   const out = {};
   for (const t of json?.injuries || []) for (const i of t.injuries || []) if (i.athlete?.displayName) out[plain(i.athlete.displayName)] = {
-    status: i.status, date: i.date, text: i.shortComment || i.longComment || i.status,
+    status: i.status, date: i.date, back: i.details?.returnDate || null, text: i.shortComment || i.longComment || i.status,
     link: i.athlete.links?.find(l => l.rel?.includes('playercard'))?.href || 'https://www.espn.com/nba/injuries' };
   return out;
 }
 
 // ESPN's one-word status can lag its own text, or be about a game already played.
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-function standing(note, sleeper, next) {
+export function standing(note, sleeper, next) {
   const text = note?.text || '', word = text.match(/\b(questionable|doubtful|probable)\b/i)?.[1];
   if (word) return word[0].toUpperCase() + word.slice(1).toLowerCase();
   const said = text.match(/\bout for (\w+day)'s/i)?.[1], day = next && WEEKDAY[new Date(next.date + 'T12:00Z').getUTCDay()];
@@ -92,8 +94,8 @@ export function buildWeek(raw, entered, { rosterId }, now = new Date()) {
   };
 
   const side = m => {
-    const ro = rosters.find(r => r.roster_id === m.roster_id) || {}, u = users.find(x => x.user_id === ro.owner_id) || {}, s = ro.settings || {};
-    return { rosterId: m.roster_id, name: u.metadata?.team_name || u.display_name || `Team ${m.roster_id}`, record: `${s.wins ?? 0}-${s.losses ?? 0}`, slots,
+    const ro = rosters.find(r => r.roster_id === m.roster_id) || {}, u = users.find(x => x.user_id === ro.owner_id), s = ro.settings || {};
+    return { rosterId: m.roster_id, name: teamName(u, m.roster_id), record: `${s.wins ?? 0}-${s.losses ?? 0}`, slots,
       gap: shortfall(raw.expected, m.roster_id, (s.fpts || 0) + (s.fpts_decimal || 0) / 100), players: (m.players || []).map(id => player(id, m.starters || [], m.players)) };
   };
   const mine = matchups.find(m => m.roster_id === rosterId), other = mine?.matchup_id != null && matchups.find(m => m.matchup_id === mine.matchup_id && m.roster_id !== rosterId);
